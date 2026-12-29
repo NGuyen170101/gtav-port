@@ -1,0 +1,27 @@
+=== HUONG DAN NHUNG VAO gtav_173 ===
+
+1. Giai nen police-mod-1.73-dropin.zip va chep de vao thu muc gtav_173/:
+   - lib/arm64-v8a/libpolice_mod.so           -> gtav_173/lib/arm64-v8a/
+   - smali_classes5/com/thegwchr/fuzzy/police -> gtav_173/smali_classes5/com/thegwchr/fuzzy/police/
+
+2. Mo file gtav_173/smali/com/thegwchr/fuzzy/GTAVNativeActivity.smali
+   Tim ham: .method protected onCreate(Landroid/os/Bundle;)V
+   Ngay truoc dong "return-void" cua ham onCreate, them dung 1 dong:
+
+   invoke-static {p0}, Lcom/thegwchr/fuzzy/police/PoliceHud;->attach(Landroid/app/Activity;)V
+
+3. Dong goi lai APK:
+   java -jar .\apktool_3.0.3.jar b gtav_173 -o gtav_173_police.apk
+
+4. Ky APK bang uber-apk-signer:
+   java -jar .\uber-apk-signer.jar -a gtav_173_police.apk
+
+5. QUAN TRONG TRUOC KHI CAI LEN DIEN THOAI:
+   - Dung ZArchiver doi ten thu muc Android/data/com.thegwchr.fuzzy -> com.thegwchr.fuzzy_bak
+   - Go ban GTA V cu
+   - Cai file gtav_173_police-aligned-debugSigned.apk
+   - Doi ten lai com.thegwchr.fuzzy_bak -> com.thegwchr.fuzzy
+   - Vao game (Offline), bam nut "LSPD" goc phai tren!
+
+6. File log kiem tra loi (neu co):
+   /sdcard/Android/data/com.thegwchr.fuzzy/files/userdata/police_mod.log
