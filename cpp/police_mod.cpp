@@ -3,6 +3,7 @@
 #include <jni.h>
 #include <link.h>
 #include <pthread.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -37,12 +38,21 @@ enum PoliceCmd : int {
     CMD_SPIKE_STRIP      = 12,
     CMD_CALL_SWAT        = 13,
     CMD_CYCLE_CAR        = 14,
-    CMD_CYCLE_UNIFORM    = 15
+    CMD_CYCLE_UNIFORM    = 15,
+    CMD_K9_TOGGLE        = 16,
+    CMD_K9_ATTACK        = 17,
+    CMD_K9_SNIFF         = 18,
+    CMD_AIR1_HELI        = 19,
+    CMD_ROADBLOCK        = 20,
+    CMD_EMS_TOW          = 21,
+    CMD_FIX_CAR          = 22,
+    CMD_CLEAN_SCENE      = 23
 };
 
 static const char* kPatrolCars[] = { "police3", "policeb", "fbi", "riot", "sheriff2" };
 static const char* kUniforms[]   = { "s_m_y_cop_01", "s_m_y_hwaycop_01", "s_m_y_sheriff_01", "s_m_y_swat_01" };
 static const char* kUniformLabels[] = { "LSPD", "HIGHWAY", "SHERIFF", "SWAT" };
+static const char* kRanks[] = { "Cadet", "Officer", "Sergeant", "Captain", "Commander" };
 
 struct Station { const char* name; float x, y, z; };
 static const Station kStations[] = {
@@ -52,48 +62,76 @@ static const Station kStations[] = {
     { "Sandy Sheriff",   1853.0f,  3686.0f, 34.2f }
 };
 
+static double NowSec() {
+    struct timespec ts{};
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return static_cast<double>(ts.tv_sec) + static_cast<double>(ts.tv_nsec) * 1e-9;
+}
+
 struct PoliceState {
     bool onDuty = false;
-    bool autoDispatch = true;
-    bool libFound = false;
-    bool coreMatched = false;
-    bool waitHooked = false;
+    bool autoDispatch = false; // Default OFF so cases never surprise/overlap
     int  arrestCount = 0;
     int  ticketsCount = 0;
+    int  xp = 0;
     int  carIdx = 0;
     int  uniformIdx = 0;
 
     uint32_t pendingDutyModel = 0;
     uint32_t pendingCarModel = 0;
     bool     waitingCalloutSpawn = false;
-    int      calloutType = 0; // 0:Pursuit 1:Armed 2:Gang2 3:DUI 4:FootPursuit 5:StolenSuper
+    int      calloutType = 0; // 0..8
     uint32_t pendingSuspectModel = 0;
     uint32_t pendingSuspectVehModel = 0;
-    bool     waitingBackupSpawn = false;
-    bool     waitingSwatSpawn = false;
-    bool     waitingSpikeSpawn = false;
-    bool     waitingTransport = false;
-    uint32_t transportFinishTick = 0;
+    uint32_t pendingExtraModel = 0;
 
+    bool waitingBackupSpawn = false;
+    bool waitingSwatSpawn = false;
+    bool waitingSpikeSpawn = false;
+    bool waitingK9Spawn = false;
+    bool waitingAir1Spawn = false;
+    bool waitingRoadblockSpawn = false;
+    bool waitingEmsTowSpawn = false;
+
+    bool   waitingTransport = false;
+    double transportFinishSec = 0.0;
+    bool   waitingTowFinish = false;
+    double towFinishSec = 0.0;
+
+    // Active single-case entities
     int patrolCar = 0;
     int suspectPed = 0;
     int suspectPed2 = 0;
+    int suspectPed3 = 0;
+    int hostagePed = 0;
     int suspectVeh = 0;
+    int suspectVeh2 = 0;
     int suspectBlip = 0;
+    int hostageBlip = 0;
     int stationBlip = 0;
     int targetStationIdx = 0;
+
+    // Persistent support entities
+    int k9Ped = 0;
+    int k9Blip = 0;
+    int air1Heli = 0;
+    int air1Pilot = 0;
+    int air1Gunner = 0;
+    int air1Blip = 0;
     int spikeObj = 0;
     rage::Vector3 spikePos{};
     bool spikePopped = false;
+    std::vector<int> supportEntities;
 
     bool isTrafficStop = false;
     bool suspectCuffed = false;
     bool suspectInPatrolCar = false;
-    int  suspectRecord = 0; // 0:Clean 1:Expired 2:Warrant 3:Narcotics/Weapon
+    int  suspectRecord = 0;
 
-    uint32_t tickCounter = 0;
-    uint32_t nextAutoCalloutTick = 0;
-    std::string lastMsg = "San sang. Bam ON/OFF DUTY.";
+    double lastWantedClearSec = 0.0;
+    double lastCheckSec = 0.0;
+    double nextAutoCalloutSec = 0.0;
+    std::string lastMsg = "San sang v3.0. Bam ON/OFF DUTY.";
 };
 
 static PoliceState gState;
@@ -107,6 +145,26 @@ static void SetMsg(const std::string& m, const char* gameNotif = nullptr) {
         gState.lastMsg = m;
     }
     if (gameNotif) N::SHOW_NOTIFICATION(gameNotif);
+}
+
+static const char* CurrentRank() {
+    int idx = gState.xp / 3;
+    if (idx < 0) idx = 0;
+    if (idx > 4) idx = 4;
+    return kRanks[idx];
+}
+
+static void AwardCashAndXp(int cash, int xpGain) {
+    gState.xp += xpGain;
+    // Add cash to SP0/SP1/SP2 (Story Mode characters)
+    const char* stats[] = { "SP0_TOTAL_CASH", "SP1_TOTAL_CASH", "SP2_TOTAL_CASH" };
+    for (int i = 0; i < 3; ++i) {
+        uint32_t h = Joaat(stats[i]);
+        int cur = 0;
+        if (N::STAT_GET_INT(h, &cur)) {
+            N::STAT_SET_INT(h, cur + cash, 1);
+        }
+    }
 }
 
 static float Dist3D(const rage::Vector3& a, const rage::Vector3& b) {
@@ -124,38 +182,88 @@ static int FindNearestStation(const rage::Vector3& p) {
     return best;
 }
 
+static void ReleaseEntity(int& e) {
+    if (e != 0) {
+        if (N::DOES_ENTITY_EXIST(e)) N::SET_ENTITY_AS_NO_LONGER_NEEDED(&e);
+        e = 0;
+    }
+}
+
+static bool HasActiveCase() {
+    return gState.waitingCalloutSpawn || gState.isTrafficStop ||
+           (gState.suspectPed != 0 && N::DOES_ENTITY_EXIST(gState.suspectPed));
+}
+
 static void CleanupCallout(bool notify) {
     if (gState.suspectBlip != 0) { N::REMOVE_BLIP(&gState.suspectBlip); gState.suspectBlip = 0; }
+    if (gState.hostageBlip != 0) { N::REMOVE_BLIP(&gState.hostageBlip); gState.hostageBlip = 0; }
     if (gState.stationBlip != 0) { N::REMOVE_BLIP(&gState.stationBlip); gState.stationBlip = 0; }
-    gState.suspectPed = 0;
-    gState.suspectPed2 = 0;
-    gState.suspectVeh = 0;
+
+    ReleaseEntity(gState.suspectPed);
+    ReleaseEntity(gState.suspectPed2);
+    ReleaseEntity(gState.suspectPed3);
+    ReleaseEntity(gState.hostagePed);
+    ReleaseEntity(gState.suspectVeh);
+    ReleaseEntity(gState.suspectVeh2);
+
     gState.isTrafficStop = false;
     gState.suspectCuffed = false;
     gState.suspectInPatrolCar = false;
     gState.waitingCalloutSpawn = false;
     gState.waitingTransport = false;
-    gState.nextAutoCalloutTick = gState.tickCounter + 3600;
+    gState.waitingTowFinish = false;
+    gState.nextAutoCalloutSec = NowSec() + 90.0; // Full 90s real-time cooldown
     if (notify) {
-        SetMsg("Da dong vu an / phat tien xong.", "~b~[LSPD]~s~ Da dong su co hien tai.");
+        SetMsg("Da dong vu an & don hien truong.", "~b~[LSPD]~s~ Da dong vu an hien tai.");
     }
+}
+
+static void CleanupSupportUnits() {
+    if (gState.air1Blip != 0) { N::REMOVE_BLIP(&gState.air1Blip); gState.air1Blip = 0; }
+    ReleaseEntity(gState.air1Pilot);
+    ReleaseEntity(gState.air1Gunner);
+    ReleaseEntity(gState.air1Heli);
+    if (gState.spikeObj != 0) {
+        if (N::DOES_ENTITY_EXIST(gState.spikeObj)) N::DELETE_OBJECT(&gState.spikeObj);
+        gState.spikeObj = 0;
+    }
+    for (int e : gState.supportEntities) {
+        int tmp = e;
+        if (tmp != 0 && N::DOES_ENTITY_EXIST(tmp)) N::SET_ENTITY_AS_NO_LONGER_NEEDED(&tmp);
+    }
+    gState.supportEntities.clear();
 }
 
 static void StartNewCallout() {
     CleanupCallout(false);
-    gState.calloutType = std::rand() % 6;
-    gState.pendingSuspectModel = (gState.calloutType == 2) ? Joaat("g_m_y_ballaorig_01") : Joaat("g_m_y_mexgoon_01");
-    if (gState.calloutType == 0) gState.pendingSuspectVehModel = Joaat("sultan");
-    else if (gState.calloutType == 2) gState.pendingSuspectVehModel = Joaat("kuruma");
-    else if (gState.calloutType == 3) gState.pendingSuspectVehModel = Joaat("asea");
-    else if (gState.calloutType == 5) gState.pendingSuspectVehModel = Joaat("zentorno");
-    else gState.pendingSuspectVehModel = 0;
+    gState.calloutType = std::rand() % 9;
+    gState.pendingExtraModel = 0;
+    gState.pendingSuspectModel = (gState.calloutType == 2 || gState.calloutType == 6)
+        ? Joaat("g_m_y_ballaorig_01") : Joaat("g_m_y_mexgoon_01");
+
+    switch (gState.calloutType) {
+        case 0: gState.pendingSuspectVehModel = Joaat("sultan"); break;
+        case 2: gState.pendingSuspectVehModel = Joaat("kuruma"); break;
+        case 3: gState.pendingSuspectVehModel = Joaat("asea"); break;
+        case 5: gState.pendingSuspectVehModel = Joaat("zentorno"); break;
+        case 6: gState.pendingSuspectVehModel = Joaat("stockade"); break; // Bank truck heist
+        case 7: // Hostage rescue
+            gState.pendingSuspectVehModel = 0;
+            gState.pendingExtraModel = Joaat("a_f_y_business_01");
+            break;
+        case 8: // Street race (2 supercars)
+            gState.pendingSuspectVehModel = Joaat("adder");
+            gState.pendingExtraModel = Joaat("t20");
+            break;
+        default: gState.pendingSuspectVehModel = 0; break;
+    }
 
     N::REQUEST_MODEL(gState.pendingSuspectModel);
     if (gState.pendingSuspectVehModel != 0) N::REQUEST_MODEL(gState.pendingSuspectVehModel);
+    if (gState.pendingExtraModel != 0) N::REQUEST_MODEL(gState.pendingExtraModel);
     gState.waitingCalloutSpawn = true;
     N::PLAY_SOUND_FRONTEND("5_SEC_WARNING", "HUD_MINI_GAME_SOUNDSET");
-    SetMsg("Tong dai dang phat su co moi...", "~b~[DISPATCH]~s~ Dang nhan tin bao su co moi...");
+    SetMsg("Tong dai dang phat 1 vu an moi...", "~b~[DISPATCH]~s~ Dang nhan tin bao su co moi...");
 }
 
 static int FindTargetVehicleAhead(int ped) {
@@ -187,10 +295,13 @@ static void HandleCommand(int cmd) {
                 N::SET_MAX_WANTED_LEVEL(0);
                 N::CLEAR_PLAYER_WANTED_LEVEL(player);
                 N::SET_POLICE_IGNORE_PLAYER(player, 1);
-                gState.nextAutoCalloutTick = gState.tickCounter + 2400;
+                gState.nextAutoCalloutSec = NowSec() + 60.0;
                 SetMsg("Dang vao ca truc LSPD...", "~b~[LSPD]~s~ Dang vao ca truc & goi xe tuan tra...");
             } else {
                 CleanupCallout(false);
+                CleanupSupportUnits();
+                if (gState.k9Blip != 0) { N::REMOVE_BLIP(&gState.k9Blip); gState.k9Blip = 0; }
+                ReleaseEntity(gState.k9Ped);
                 N::SET_MAX_WANTED_LEVEL(5);
                 N::SET_POLICE_IGNORE_PLAYER(player, 0);
                 SetMsg("Da ket thuc ca truc.", "~y~[LSPD]~s~ Da ket thuc ca truc.");
@@ -199,8 +310,8 @@ static void HandleCommand(int cmd) {
         }
         case CMD_TOGGLE_AUTO: {
             gState.autoDispatch = !gState.autoDispatch;
-            gState.nextAutoCalloutTick = gState.tickCounter + 2400;
-            SetMsg(gState.autoDispatch ? "Auto Dispatch: BAT (tu bao vu moi)" : "Auto Dispatch: TAT (bam CALLOUT thu cong)");
+            gState.nextAutoCalloutSec = NowSec() + 90.0;
+            SetMsg(gState.autoDispatch ? "Auto Dispatch: BAT (nghi 90s sau moi vu)" : "Auto Dispatch: TAT (chi nhan khi bam CALLOUT)");
             break;
         }
         case CMD_DISPATCH_CALLOUT: {
@@ -210,20 +321,13 @@ static void HandleCommand(int cmd) {
         }
         case CMD_RADAR_ALPR: {
             int v = FindTargetVehicleAhead(ped);
-            if (v == 0 || !N::DOES_ENTITY_EXIST(v)) {
-                SetMsg("ALPR: Khong co xe nao trong tam 25m.");
-                break;
-            }
+            if (v == 0 || !N::DOES_ENTITY_EXIST(v)) { SetMsg("ALPR: Khong co xe nao trong tam 25m."); break; }
             const char* plate = N::GET_VEHICLE_NUMBER_PLATE_TEXT(v);
             if (!plate || !plate[0]) plate = "N/A";
             int kmh = static_cast<int>(N::GET_ENTITY_SPEED(v) * 3.6f);
-            bool speeder = (kmh >= 85);
-            char buf[160];
-            std::snprintf(buf, sizeof(buf), "ALPR [%s] %d km/h%s",
-                          plate, kmh, speeder ? " - VUOT TOC DO!" : " - Binh thuong");
-            char nbuf[180];
-            std::snprintf(nbuf, sizeof(nbuf), "~b~[RADAR]~s~ Bien so ~y~%s~s~ | %d km/h %s",
-                          plate, kmh, speeder ? "~r~(VI PHAM TOC DO)" : "~g~(OK)");
+            char buf[160], nbuf[180];
+            std::snprintf(buf, sizeof(buf), "ALPR [%s] %d km/h%s", plate, kmh, kmh >= 85 ? " - VUOT TOC DO!" : " - OK");
+            std::snprintf(nbuf, sizeof(nbuf), "~b~[RADAR]~s~ Bien so ~y~%s~s~ | %d km/h %s", plate, kmh, kmh >= 85 ? "~r~(VI PHAM)" : "~g~(OK)");
             SetMsg(buf, nbuf);
             break;
         }
@@ -233,7 +337,7 @@ static void HandleCommand(int cmd) {
             if (gState.suspectVeh != 0 && N::DOES_ENTITY_EXIST(gState.suspectVeh)) {
                 auto pPos = N::GET_ENTITY_COORDS(ped);
                 auto vPos = N::GET_ENTITY_COORDS(gState.suspectVeh);
-                if (Dist3D(pPos, vPos) <= 40.0f) targetVeh = gState.suspectVeh;
+                if (Dist3D(pPos, vPos) <= 45.0f) targetVeh = gState.suspectVeh;
             }
             if (targetVeh == 0) {
                 targetVeh = FindTargetVehicleAhead(ped);
@@ -266,52 +370,40 @@ static void HandleCommand(int cmd) {
                 const char* plate = N::GET_VEHICLE_NUMBER_PLATE_TEXT(targetVeh);
                 if (!plate || !plate[0]) plate = "N/A";
                 char msg[128];
-                std::snprintf(msg, sizeof(msg), "Da chan xe [%s]. Bam ID/FRISK hoac ARREST.", plate);
-                SetMsg(msg, "~b~[TRAFFIC STOP]~s~ Xe da dung! Lai gan bam ID/FRISK hoac ARREST.");
+                std::snprintf(msg, sizeof(msg), "Da chan xe [%s]. Bam ID/FRISK, K9 SNIFF hoac ARREST.", plate);
+                SetMsg(msg, "~b~[TRAFFIC STOP]~s~ Xe da dung! Kiem tra ID/FRISK hoac ARREST.");
             } else {
-                SetMsg("Khong tim thay xe nao gan (< 30m) de chan.");
+                SetMsg("Khong thay xe nao gan (< 30m) de chan.");
             }
             break;
         }
         case CMD_ID_FRISK: {
             if (!gState.onDuty || gState.suspectPed == 0 || !N::DOES_ENTITY_EXIST(gState.suspectPed)) {
-                SetMsg("Chua co doi tuong nao de kiem tra ID/kham nguoi.");
-                break;
+                SetMsg("Chua co doi tuong nao de kiem tra ID."); break;
             }
             int r = gState.isTrafficStop ? gState.suspectRecord : 2;
-            if (r == 0) {
-                SetMsg("MDT: Giay to HOP LE, khong hang cam -> Bam TICKET/CLEAR de tha.",
-                       "~g~[MDT]~s~ Giay to hop le, kham nguoi sach se.");
-            } else if (r == 1) {
-                SetMsg("MDT: Bang lai HET HAN -> Bam TICKET/CLEAR de phat $250.",
-                       "~y~[MDT]~s~ Phat hien bang lai HET HAN! Co the lap bien ban phat.");
-            } else if (r == 2) {
-                SetMsg("MDT: DANG BI TRUY NA! -> Bam ARREST de bat giu ngay!",
-                       "~r~[MDT CANH BAO]~s~ Doi tuong DANG BI TRUY NA! Bat giu ngay!");
+            if (r == 0) SetMsg("MDT: Giay to HOP LE -> Bam TICKET/END de tha.", "~g~[MDT]~s~ Giay to hop le, khong tang vat.");
+            else if (r == 1) SetMsg("MDT: Bang lai HET HAN -> Bam TICKET/END de phat +$300.", "~y~[MDT]~s~ Bang lai HET HAN! Lap bien ban phat.");
+            else if (r == 2) {
                 N::PLAY_SOUND_FRONTEND("5_SEC_WARNING", "HUD_MINI_GAME_SOUNDSET");
+                SetMsg("MDT: DANG BI TRUY NA -> Bam ARREST ngay!", "~r~[MDT]~s~ Doi tuong DANG BI TRUY NA!");
             } else {
-                SetMsg("FRISK: Phat hien HANG CAM / SUNG LAU -> Bam ARREST!",
-                       "~r~[FRISK]~s~ Phat hien ma tuy & vu khi trai phep! Bat giu ngay!");
+                SetMsg("FRISK: Phat hien MA TUY / SUNG LAU -> Bam ARREST!", "~r~[FRISK]~s~ Phat hien hang cam! Bat giu ngay!");
             }
             break;
         }
         case CMD_ARREST_CUFF: {
             if (!gState.onDuty) { SetMsg("Hay bat ON/OFF DUTY truoc!"); break; }
-            if (gState.suspectPed == 0 || !N::DOES_ENTITY_EXIST(gState.suspectPed)) {
-                SetMsg("Chua co nghi pham nao de cong tay.");
-                break;
-            }
+            if (gState.suspectPed == 0 || !N::DOES_ENTITY_EXIST(gState.suspectPed)) { SetMsg("Chua co nghi pham de cong tay."); break; }
             if (N::IS_ENTITY_DEAD(gState.suspectPed)) {
-                SetMsg("Nghi pham da tu vong. Dong vu an.", "~r~[LSPD]~s~ Nghi pham da tu vong.");
+                AwardCashAndXp(800, 1);
                 CleanupCallout(false);
+                SetMsg("Nghi pham da tu vong. Hoan thanh vu an (+$800).", "~y~[LSPD]~s~ Vu an ket thuc (+$800).");
                 break;
             }
             auto pPos = N::GET_ENTITY_COORDS(ped);
             auto sPos = N::GET_ENTITY_COORDS(gState.suspectPed);
-            if (Dist3D(pPos, sPos) > 12.0f) {
-                SetMsg("Lai gan nghi pham (< 12m) de cong tay!");
-                break;
-            }
+            if (Dist3D(pPos, sPos) > 12.0f) { SetMsg("Lai gan nghi pham (< 12m) de cong tay!"); break; }
             if (N::IS_PED_IN_ANY_VEHICLE(gState.suspectPed, 0)) {
                 int sv = N::GET_VEHICLE_PED_IS_IN(gState.suspectPed, 0);
                 N::TASK_LEAVE_VEHICLE(gState.suspectPed, sv, 0);
@@ -323,20 +415,16 @@ static void HandleCommand(int cmd) {
             N::TASK_FOLLOW_TO_OFFSET_OF_ENTITY(gState.suspectPed, ped, 0.0f, -1.6f, 0.0f, 1.5f, -1, 1.5f, 1);
             gState.suspectCuffed = true;
             SetMsg("Da cong tay! Nghi pham dang di theo -> Bam ESCORT hoac TRANSPORT.",
-                   "~g~[LSPD]~s~ Da cong tay! Nghi pham dang di theo ban ra xe.");
+                   "~g~[LSPD]~s~ Da cong tay! Bam ESCORT hoac TRANSPORT.");
             break;
         }
         case CMD_ESCORT_VEHICLE: {
             if (!gState.onDuty || !gState.suspectCuffed || gState.suspectPed == 0 || !N::DOES_ENTITY_EXIST(gState.suspectPed)) {
-                SetMsg("Hay cong tay nghi pham (ARREST) truoc.");
-                break;
+                SetMsg("Hay cong tay nghi pham (ARREST) truoc."); break;
             }
             int targetVeh = N::GET_VEHICLE_PED_IS_IN(ped, 1);
             if (targetVeh == 0 || !N::DOES_ENTITY_EXIST(targetVeh)) targetVeh = gState.patrolCar;
-            if (targetVeh == 0 || !N::DOES_ENTITY_EXIST(targetVeh)) {
-                SetMsg("Khong tim thay xe tuan tra gan day.");
-                break;
-            }
+            if (targetVeh == 0 || !N::DOES_ENTITY_EXIST(targetVeh)) { SetMsg("Khong tim thay xe tuan tra gan day."); break; }
             N::TASK_ENTER_VEHICLE(gState.suspectPed, targetVeh, 15000, 1, 1.5f, 1);
             gState.suspectInPatrolCar = true;
 
@@ -356,21 +444,85 @@ static void HandleCommand(int cmd) {
         }
         case CMD_TRANSPORT: {
             if (!gState.onDuty || !gState.suspectCuffed || gState.suspectPed == 0 || !N::DOES_ENTITY_EXIST(gState.suspectPed)) {
-                SetMsg("Hay cong tay nghi pham (ARREST) truoc khi goi xe ap giai.");
-                break;
+                SetMsg("Hay cong tay (ARREST) truoc khi goi xe ap giai."); break;
             }
             gState.waitingTransport = true;
-            gState.transportFinishTick = gState.tickCounter + 400;
+            gState.transportFinishSec = NowSec() + 6.0;
             N::PLAY_SOUND_FRONTEND("5_SEC_WARNING", "HUD_MINI_GAME_SOUNDSET");
-            SetMsg("Xe ap giai LSPD dang toi tiep nhan nghi pham...",
-                   "~b~[TRANSPORT]~s~ Xe ap giai dang toi don nghi pham ve don...");
+            SetMsg("Xe ap giai LSPD dang toi (6s)...", "~b~[TRANSPORT]~s~ Xe ap giai dang toi don nghi pham...");
+            break;
+        }
+        case CMD_K9_TOGGLE: {
+            if (!gState.onDuty) { SetMsg("Hay bat ON/OFF DUTY truoc!"); break; }
+            if (gState.k9Ped != 0 && N::DOES_ENTITY_EXIST(gState.k9Ped)) {
+                if (gState.k9Blip != 0) { N::REMOVE_BLIP(&gState.k9Blip); gState.k9Blip = 0; }
+                N::DELETE_PED(&gState.k9Ped);
+                gState.k9Ped = 0;
+                SetMsg("Da cho cho nghiep vu K9 ve tram.");
+            } else {
+                N::REQUEST_MODEL(Joaat("a_c_rottweiler"));
+                gState.waitingK9Spawn = true;
+                SetMsg("Dang goi cho nghiep vu K9...");
+            }
+            break;
+        }
+        case CMD_K9_ATTACK: {
+            if (gState.k9Ped == 0 || !N::DOES_ENTITY_EXIST(gState.k9Ped)) { SetMsg("Hay goi K9 PARTNER truoc!"); break; }
+            if (gState.suspectPed == 0 || !N::DOES_ENTITY_EXIST(gState.suspectPed)) { SetMsg("Chua co nghi pham de K9 tan cong."); break; }
+            N::CLEAR_PED_TASKS_IMMEDIATELY(gState.k9Ped);
+            N::TASK_COMBAT_PED(gState.k9Ped, gState.suspectPed);
+            SetMsg("K9 dang lao toi khong che nghi pham!", "~b~[K9]~s~ Cho nghiep vu dang truy duoi nghi pham!");
+            break;
+        }
+        case CMD_K9_SNIFF: {
+            if (gState.k9Ped == 0 || !N::DOES_ENTITY_EXIST(gState.k9Ped)) { SetMsg("Hay goi K9 PARTNER truoc!"); break; }
+            if (gState.suspectPed == 0 && gState.suspectVeh == 0) { SetMsg("Chua co xe/doi tuong de K9 danh hoi."); break; }
+            bool hasDrugs = (gState.suspectRecord >= 2 || !gState.isTrafficStop);
+            if (hasDrugs) {
+                N::PLAY_SOUND_FRONTEND("5_SEC_WARNING", "HUD_MINI_GAME_SOUNDSET");
+                SetMsg("K9 SUA CANH BAO! Phat hien MA TUY trong xe -> ARREST!",
+                       "~r~[K9 SNIFF]~s~ Cho K9 phat hien hang cam trong xe!");
+            } else {
+                SetMsg("K9 danh hoi: Khong phat hien chat cam.", "~g~[K9 SNIFF]~s~ Xe sach se, khong co chat cam.");
+            }
+            break;
+        }
+        case CMD_AIR1_HELI: {
+            if (!gState.onDuty) { SetMsg("Hay bat ON/OFF DUTY truoc!"); break; }
+            N::REQUEST_MODEL(Joaat("polmav"));
+            N::REQUEST_MODEL(Joaat("s_m_y_cop_01"));
+            gState.waitingAir1Spawn = true;
+            SetMsg("Dang dieu dong truc thang Air-1...", "~b~[AIR-1]~s~ Truc thang tuan tra dang cat canh!");
+            break;
+        }
+        case CMD_ROADBLOCK: {
+            if (!gState.onDuty) { SetMsg("Hay bat ON/OFF DUTY truoc!"); break; }
+            N::REQUEST_MODEL(Joaat("police3"));
+            N::REQUEST_MODEL(Joaat("s_m_y_cop_01"));
+            N::REQUEST_MODEL(Joaat("p_ld_stinger_s"));
+            gState.waitingRoadblockSpawn = true;
+            SetMsg("Dang lap chot chan duong (2 xe + dinh chong)...", "~b~[ROADBLOCK]~s~ Dang lap chot chan phia truoc!");
+            break;
+        }
+        case CMD_EMS_TOW: {
+            if (!gState.onDuty) { SetMsg("Hay bat ON/OFF DUTY truoc!"); break; }
+            if (gState.suspectVeh != 0 && N::DOES_ENTITY_EXIST(gState.suspectVeh)) {
+                gState.waitingTowFinish = true;
+                gState.towFinishSec = NowSec() + 4.0;
+                SetMsg("Xe cau TOW dang toi don xe vi pham (4s)...", "~b~[TOW]~s~ Xe cuu ho dang cau xe vi pham di...");
+            } else {
+                N::REQUEST_MODEL(Joaat("ambulance"));
+                N::REQUEST_MODEL(Joaat("s_m_m_paramedic_01"));
+                gState.waitingEmsTowSpawn = true;
+                SetMsg("Dang goi xe cap cuu EMS toi hien truong...", "~b~[EMS]~s~ Xe cuu thuong dang toi!");
+            }
             break;
         }
         case CMD_SPIKE_STRIP: {
             if (!gState.onDuty) { SetMsg("Hay bat ON/OFF DUTY truoc!"); break; }
             N::REQUEST_MODEL(Joaat("p_ld_stinger_s"));
             gState.waitingSpikeSpawn = true;
-            SetMsg("Dang rai dai dinh chong (Spike Strip)...");
+            SetMsg("Dang rai dai dinh chong...");
             break;
         }
         case CMD_CALL_BACKUP: {
@@ -378,7 +530,7 @@ static void HandleCommand(int cmd) {
             N::REQUEST_MODEL(Joaat("police"));
             N::REQUEST_MODEL(Joaat("s_m_y_cop_01"));
             gState.waitingBackupSpawn = true;
-            SetMsg("Dang dieu dong 2 canh sat chi vien...", "~b~[DISPATCH]~s~ Dang goi chi vien LSPD...");
+            SetMsg("Dang goi 2 canh sat chi vien...", "~b~[DISPATCH]~s~ Chi vien LSPD dang toi!");
             break;
         }
         case CMD_CALL_SWAT: {
@@ -386,19 +538,25 @@ static void HandleCommand(int cmd) {
             N::REQUEST_MODEL(Joaat("fbi2"));
             N::REQUEST_MODEL(Joaat("s_m_y_swat_01"));
             gState.waitingSwatSpawn = true;
-            SetMsg("Dang dieu dong doi dac nhiem SWAT (4 nguoi)...", "~b~[DISPATCH]~s~ Dang goi doi dac nhiem SWAT!");
+            SetMsg("Dang goi doi dac nhiem SWAT (4 nguoi)...", "~b~[SWAT]~s~ Dac nhiem NOOSE dang trien khai!");
             break;
         }
         case CMD_CYCLE_CAR: {
             if (!gState.onDuty) { SetMsg("Hay bat ON/OFF DUTY truoc!"); break; }
-            int curVeh = N::GET_VEHICLE_PED_IS_IN(ped, 0);
-            if (curVeh != 0 && curVeh == gState.patrolCar) N::SET_VEHICLE_FIXED(curVeh);
             gState.carIdx = (gState.carIdx + 1) % 5;
             gState.pendingCarModel = Joaat(kPatrolCars[gState.carIdx]);
             N::REQUEST_MODEL(gState.pendingCarModel);
             char msg[96];
-            std::snprintf(msg, sizeof(msg), "Dang goi xe tuan tra: %s", kPatrolCars[gState.carIdx]);
+            std::snprintf(msg, sizeof(msg), "Dang goi xe: %s", kPatrolCars[gState.carIdx]);
             SetMsg(msg);
+            break;
+        }
+        case CMD_FIX_CAR: {
+            int curVeh = N::GET_VEHICLE_PED_IS_IN(ped, 0);
+            if (curVeh == 0) curVeh = gState.patrolCar;
+            if (curVeh != 0 && N::DOES_ENTITY_EXIST(curVeh)) N::SET_VEHICLE_FIXED(curVeh);
+            N::SET_PED_ARMOUR(ped, 100);
+            SetMsg("Da sua xe tuan tra & nap day giap 100%!", "~g~[LSPD]~s~ Xe da sua & giap 100%!");
             break;
         }
         case CMD_CYCLE_UNIFORM: {
@@ -411,16 +569,22 @@ static void HandleCommand(int cmd) {
             SetMsg(msg);
             break;
         }
+        case CMD_CLEAN_SCENE: {
+            CleanupSupportUnits();
+            SetMsg("Da don sach chot chan, truc thang & xe chi vien cu.");
+            break;
+        }
         case CMD_CLEAR_OR_TICKET: {
             if (gState.isTrafficStop && gState.suspectPed != 0) {
                 gState.ticketsCount++;
+                AwardCashAndXp(300, 1);
                 if (gState.suspectVeh != 0 && N::DOES_ENTITY_EXIST(gState.suspectVeh)) {
                     N::SET_VEHICLE_ENGINE_ON(gState.suspectVeh, 1, 1, 0);
                     N::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(gState.suspectPed, 0);
                     N::TASK_VEHICLE_DRIVE_WANDER(gState.suspectPed, gState.suspectVeh, 18.0f, 786603);
                 }
                 CleanupCallout(false);
-                SetMsg("Da lap bien ban phat & cho xe di chuyen!", "~g~[LSPD]~s~ Da phat & ket thuc kiem tra xe.");
+                SetMsg("Da phat nguoi (+$300) & cho xe di chuyen!", "~g~[LSPD]~s~ Da phat +$300!");
             } else {
                 CleanupCallout(true);
             }
@@ -430,8 +594,6 @@ static void HandleCommand(int cmd) {
 }
 
 static void OnPoliceTick() {
-    gState.tickCounter++;
-
     {
         std::lock_guard<std::mutex> lock(gCmdMutex);
         while (!gCmdQueue.empty()) {
@@ -443,17 +605,18 @@ static void OnPoliceTick() {
 
     if (NativeRegistry::Instance().Count() == 0) return;
 
+    double now = NowSec();
     int player = N::PLAYER_ID();
     int ped = N::PLAYER_PED_ID();
 
-    if (gState.onDuty && (gState.tickCounter % 30 == 0)) {
+    // Never wanted every 1s real time
+    if (gState.onDuty && (now - gState.lastWantedClearSec >= 1.0)) {
+        gState.lastWantedClearSec = now;
         N::CLEAR_PLAYER_WANTED_LEVEL(player);
     }
 
-    // Auto Dispatch timer
-    if (gState.onDuty && gState.autoDispatch &&
-        !gState.waitingCalloutSpawn && gState.suspectPed == 0 &&
-        gState.tickCounter >= gState.nextAutoCalloutTick) {
+    // Strict Single-Case Auto Dispatch (real 90s cooldown, never overlaps)
+    if (gState.onDuty && gState.autoDispatch && !HasActiveCase() && now >= gState.nextAutoCalloutSec) {
         StartNewCallout();
     }
 
@@ -477,60 +640,170 @@ static void OnPoliceTick() {
         auto pos = N::GET_ENTITY_COORDS(ped);
         float h = N::GET_ENTITY_HEADING(ped);
         float rad = h * 3.14159265f / 180.0f;
-        float sx = pos.x - std::sin(rad) * 5.0f;
-        float sy = pos.y + std::cos(rad) * 5.0f;
-        gState.patrolCar = N::CREATE_VEHICLE(gState.pendingCarModel, sx, sy, pos.z + 0.5f, h);
+        gState.patrolCar = N::CREATE_VEHICLE(gState.pendingCarModel,
+            pos.x - std::sin(rad) * 5.0f, pos.y + std::cos(rad) * 5.0f, pos.z + 0.5f, h);
         N::SET_MODEL_AS_NO_LONGER_NEEDED(gState.pendingCarModel);
         gState.pendingCarModel = 0;
-        SetMsg("Da vao ca truc! Xe tuan tra san sang.", "~g~[LSPD]~s~ Ca truc bat dau! Xe tuan tra san sang.");
+        SetMsg("Xe tuan tra san sang! Bam CALLOUT hoac PULL OVER.", "~g~[LSPD]~s~ Xe tuan tra san sang!");
+    }
+
+    // Pending K9
+    if (gState.waitingK9Spawn && N::HAS_MODEL_LOADED(Joaat("a_c_rottweiler"))) {
+        auto pos = N::GET_ENTITY_COORDS(ped);
+        gState.k9Ped = N::CREATE_PED(28, Joaat("a_c_rottweiler"), pos.x + 1.5f, pos.y + 1.5f, pos.z, 0.0f);
+        N::SET_ENTITY_INVINCIBLE(gState.k9Ped, 1);
+        N::SET_PED_AS_COP(gState.k9Ped, 1);
+        N::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(gState.k9Ped, 1);
+        N::TASK_FOLLOW_TO_OFFSET_OF_ENTITY(gState.k9Ped, ped, 1.2f, -1.2f, 0.0f, 3.0f, -1, 1.5f, 1);
+        gState.k9Blip = N::ADD_BLIP_FOR_ENTITY(gState.k9Ped);
+        N::SET_BLIP_COLOUR(gState.k9Blip, 3);
+        N::SET_MODEL_AS_NO_LONGER_NEEDED(Joaat("a_c_rottweiler"));
+        gState.waitingK9Spawn = false;
+        SetMsg("Cho nghiep vu K9 da san sang ben canh ban!", "~g~[K9]~s~ Cho nghiep vu da vao doi hinh!");
+    }
+
+    // Pending Air-1 Helicopter
+    if (gState.waitingAir1Spawn && N::HAS_MODEL_LOADED(Joaat("polmav")) && N::HAS_MODEL_LOADED(Joaat("s_m_y_cop_01"))) {
+        if (gState.air1Blip != 0) { N::REMOVE_BLIP(&gState.air1Blip); gState.air1Blip = 0; }
+        ReleaseEntity(gState.air1Pilot); ReleaseEntity(gState.air1Gunner); ReleaseEntity(gState.air1Heli);
+        int target = (gState.suspectPed != 0 && N::DOES_ENTITY_EXIST(gState.suspectPed)) ? gState.suspectPed : ped;
+        auto tPos = N::GET_ENTITY_COORDS(target);
+        gState.air1Heli = N::CREATE_VEHICLE(Joaat("polmav"), tPos.x + 20.0f, tPos.y + 20.0f, tPos.z + 65.0f, 0.0f);
+        N::SET_VEHICLE_ENGINE_ON(gState.air1Heli, 1, 1, 0);
+        N::SET_VEHICLE_SEARCHLIGHT(gState.air1Heli, 1, 1);
+        gState.air1Pilot = N::CREATE_PED(6, Joaat("s_m_y_cop_01"), tPos.x, tPos.y, tPos.z + 65.0f, 0.0f);
+        gState.air1Gunner = N::CREATE_PED(6, Joaat("s_m_y_cop_01"), tPos.x, tPos.y, tPos.z + 65.0f, 0.0f);
+        N::SET_PED_AS_COP(gState.air1Pilot, 1);
+        N::SET_PED_AS_COP(gState.air1Gunner, 1);
+        N::GIVE_WEAPON_TO_PED(gState.air1Gunner, Joaat("WEAPON_CARBINERIFLE"), 500, 0, 1);
+        N::TASK_WARP_PED_INTO_VEHICLE(gState.air1Pilot, gState.air1Heli, -1);
+        N::TASK_WARP_PED_INTO_VEHICLE(gState.air1Gunner, gState.air1Heli, 1);
+        N::TASK_HELI_CHASE(gState.air1Pilot, target, 0.0f, 0.0f, 45.0f);
+        if (target != ped) N::TASK_COMBAT_PED(gState.air1Gunner, target);
+        gState.air1Blip = N::ADD_BLIP_FOR_ENTITY(gState.air1Heli);
+        N::SET_BLIP_SPRITE(gState.air1Blip, 43);
+        N::SET_BLIP_COLOUR(gState.air1Blip, 3);
+        N::SET_MODEL_AS_NO_LONGER_NEEDED(Joaat("polmav"));
+        N::SET_MODEL_AS_NO_LONGER_NEEDED(Joaat("s_m_y_cop_01"));
+        gState.waitingAir1Spawn = false;
+        SetMsg("Truc thang Air-1 dang bam sat muc tieu tren khong!", "~b~[AIR-1]~s~ Truc thang da bat den pha bam duoi!");
+    }
+
+    // Pending Roadblock (2 cruisers + 2 cops + spike strip ahead)
+    if (gState.waitingRoadblockSpawn && N::HAS_MODEL_LOADED(Joaat("police3")) &&
+        N::HAS_MODEL_LOADED(Joaat("s_m_y_cop_01")) && N::HAS_MODEL_LOADED(Joaat("p_ld_stinger_s"))) {
+        int ref = (gState.suspectVeh != 0 && N::DOES_ENTITY_EXIST(gState.suspectVeh)) ? gState.suspectVeh : ped;
+        auto rPos = N::GET_ENTITY_COORDS(ref);
+        float h = N::GET_ENTITY_HEADING(ref);
+        float rad = h * 3.14159265f / 180.0f;
+        rage::Vector3 target(rPos.x - std::sin(rad) * 85.0f, rPos.y + std::cos(rad) * 85.0f, rPos.z), rp;
+        if (N::GET_CLOSEST_VEHICLE_NODE(target.x, target.y, target.z, &rp)) target = rp;
+
+        int v1 = N::CREATE_VEHICLE(Joaat("police3"), target.x - 3.5f, target.y, target.z + 0.4f, h + 75.0f);
+        int v2 = N::CREATE_VEHICLE(Joaat("police3"), target.x + 3.5f, target.y, target.z + 0.4f, h - 75.0f);
+        N::SET_VEHICLE_SIREN(v1, 1); N::SET_VEHICLE_SIREN(v2, 1);
+        gState.supportEntities.push_back(v1);
+        gState.supportEntities.push_back(v2);
+
+        for (int i = 0; i < 2; ++i) {
+            int c = N::CREATE_PED(6, Joaat("s_m_y_cop_01"), target.x + (i ? 4.5f : -4.5f), target.y - 2.0f, target.z + 0.4f, h);
+            N::SET_PED_AS_COP(c, 1); N::SET_PED_ARMOUR(c, 100);
+            N::GIVE_WEAPON_TO_PED(c, Joaat("WEAPON_CARBINERIFLE"), 180, 0, 1);
+            if (gState.suspectPed != 0 && N::DOES_ENTITY_EXIST(gState.suspectPed)) N::TASK_COMBAT_PED(c, gState.suspectPed);
+            gState.supportEntities.push_back(c);
+        }
+        if (gState.spikeObj != 0 && N::DOES_ENTITY_EXIST(gState.spikeObj)) N::DELETE_OBJECT(&gState.spikeObj);
+        gState.spikeObj = N::CREATE_OBJECT(Joaat("p_ld_stinger_s"), target.x, target.y, target.z - 0.5f);
+        gState.spikePos = target;
+        gState.spikePopped = false;
+
+        N::SET_MODEL_AS_NO_LONGER_NEEDED(Joaat("police3"));
+        N::SET_MODEL_AS_NO_LONGER_NEEDED(Joaat("s_m_y_cop_01"));
+        N::SET_MODEL_AS_NO_LONGER_NEEDED(Joaat("p_ld_stinger_s"));
+        gState.waitingRoadblockSpawn = false;
+        SetMsg("Da lap chot chan duong + dinh chong phia truoc 85m!", "~b~[ROADBLOCK]~s~ Chot chan da san sang!");
+    }
+
+    // Pending EMS Ambulance
+    if (gState.waitingEmsTowSpawn && N::HAS_MODEL_LOADED(Joaat("ambulance")) && N::HAS_MODEL_LOADED(Joaat("s_m_m_paramedic_01"))) {
+        auto pPos = N::GET_ENTITY_COORDS(ped);
+        rage::Vector3 sp(pPos.x + 18.0f, pPos.y + 18.0f, pPos.z), rp;
+        if (N::GET_CLOSEST_VEHICLE_NODE(sp.x, sp.y, sp.z, &rp)) sp = rp;
+        int amb = N::CREATE_VEHICLE(Joaat("ambulance"), sp.x, sp.y, sp.z + 0.5f, 0.0f);
+        N::SET_VEHICLE_SIREN(amb, 1);
+        int doc = N::CREATE_PED(6, Joaat("s_m_m_paramedic_01"), sp.x + 2.0f, sp.y, sp.z + 0.5f, 0.0f);
+        gState.supportEntities.push_back(amb);
+        gState.supportEntities.push_back(doc);
+        N::SET_MODEL_AS_NO_LONGER_NEEDED(Joaat("ambulance"));
+        N::SET_MODEL_AS_NO_LONGER_NEEDED(Joaat("s_m_m_paramedic_01"));
+        gState.waitingEmsTowSpawn = false;
+        SetMsg("Xe cuu thuong EMS & bac si da toi hien truong!", "~g~[EMS]~s~ Doi cuu thuong da co mat!");
     }
 
     // Pending Spike Strip
     if (gState.waitingSpikeSpawn && N::HAS_MODEL_LOADED(Joaat("p_ld_stinger_s"))) {
-        if (gState.spikeObj != 0 && N::DOES_ENTITY_EXIST(gState.spikeObj)) {
-            N::DELETE_OBJECT(&gState.spikeObj);
-        }
+        if (gState.spikeObj != 0 && N::DOES_ENTITY_EXIST(gState.spikeObj)) N::DELETE_OBJECT(&gState.spikeObj);
         auto pos = N::GET_ENTITY_COORDS(ped);
         float h = N::GET_ENTITY_HEADING(ped);
         float rad = h * 3.14159265f / 180.0f;
-        float sx = pos.x - std::sin(rad) * 4.0f;
-        float sy = pos.y + std::cos(rad) * 4.0f;
+        float sx = pos.x - std::sin(rad) * 4.0f, sy = pos.y + std::cos(rad) * 4.0f;
         gState.spikeObj = N::CREATE_OBJECT(Joaat("p_ld_stinger_s"), sx, sy, pos.z - 0.9f);
         gState.spikePos = rage::Vector3(sx, sy, pos.z);
         gState.spikePopped = false;
         gState.waitingSpikeSpawn = false;
         N::SET_MODEL_AS_NO_LONGER_NEEDED(Joaat("p_ld_stinger_s"));
-        SetMsg("Da rai dai dinh chong! Xe nghi pham can qua se no lop.", "~g~[LSPD]~s~ Da rai dai dinh chong!");
+        SetMsg("Da rai dai dinh chong!", "~g~[LSPD]~s~ Da rai dai dinh chong!");
     }
 
-    // Spike Strip tire-burst check
-    if (gState.spikeObj != 0 && !gState.spikePopped &&
-        gState.suspectVeh != 0 && N::DOES_ENTITY_EXIST(gState.suspectVeh) &&
-        (gState.tickCounter % 5 == 0)) {
-        auto vPos = N::GET_ENTITY_COORDS(gState.suspectVeh);
-        if (Dist3D(vPos, gState.spikePos) < 5.0f) {
-            N::SET_VEHICLE_TYRE_BURST(gState.suspectVeh, 0, 1, 1000.0f);
-            N::SET_VEHICLE_TYRE_BURST(gState.suspectVeh, 1, 1, 1000.0f);
-            N::SET_VEHICLE_TYRE_BURST(gState.suspectVeh, 4, 1, 1000.0f);
-            N::SET_VEHICLE_TYRE_BURST(gState.suspectVeh, 5, 1, 1000.0f);
-            gState.spikePopped = true;
-            SetMsg("TRUNG DINH! Xe nghi pham da no ca 4 lop!", "~g~[SPIKE STRIP]~s~ Xe nghi pham da can dinh no 4 lop!");
-        }
-    }
-
-    // Pending Callout spawn (6 types)
+    // Pending Callout spawn (9 types)
     if (gState.waitingCalloutSpawn) {
         bool pedOk = N::HAS_MODEL_LOADED(gState.pendingSuspectModel) != 0;
         bool vehOk = (gState.pendingSuspectVehModel == 0) || (N::HAS_MODEL_LOADED(gState.pendingSuspectVehModel) != 0);
-        if (pedOk && vehOk) {
+        bool extOk = (gState.pendingExtraModel == 0) || (N::HAS_MODEL_LOADED(gState.pendingExtraModel) != 0);
+        if (pedOk && vehOk && extOk) {
             auto pPos = N::GET_ENTITY_COORDS(ped);
             float angle = (std::rand() % 360) * 3.14159265f / 180.0f;
-            float dist = 130.0f + (std::rand() % 110);
-            rage::Vector3 nodePos(pPos.x + std::cos(angle) * dist, pPos.y + std::sin(angle) * dist, pPos.z);
-            rage::Vector3 roadPos;
-            if (N::GET_CLOSEST_VEHICLE_NODE(nodePos.x, nodePos.y, nodePos.z, &roadPos)) nodePos = roadPos;
+            float dist = 130.0f + (std::rand() % 90);
+            rage::Vector3 nodePos(pPos.x + std::cos(angle) * dist, pPos.y + std::sin(angle) * dist, pPos.z), rp;
+            if (N::GET_CLOSEST_VEHICLE_NODE(nodePos.x, nodePos.y, nodePos.z, &rp)) nodePos = rp;
 
-            if (gState.pendingSuspectVehModel != 0) {
+            if (gState.calloutType == 6) { // Bank truck heist
+                gState.suspectVeh = N::CREATE_VEHICLE(gState.pendingSuspectVehModel, nodePos.x, nodePos.y, nodePos.z + 0.5f, 0.0f);
+                gState.suspectPed = N::CREATE_PED(26, gState.pendingSuspectModel, nodePos.x + 2.0f, nodePos.y, nodePos.z + 0.5f, 0.0f);
+                gState.suspectPed2 = N::CREATE_PED(26, gState.pendingSuspectModel, nodePos.x - 2.0f, nodePos.y, nodePos.z + 0.5f, 0.0f);
+                gState.suspectPed3 = N::CREATE_PED(26, gState.pendingSuspectModel, nodePos.x, nodePos.y + 2.0f, nodePos.z + 0.5f, 0.0f);
+                N::TASK_WARP_PED_INTO_VEHICLE(gState.suspectPed, gState.suspectVeh, -1);
+                N::TASK_WARP_PED_INTO_VEHICLE(gState.suspectPed2, gState.suspectVeh, 0);
+                N::TASK_WARP_PED_INTO_VEHICLE(gState.suspectPed3, gState.suspectVeh, 1);
+                N::GIVE_WEAPON_TO_PED(gState.suspectPed, Joaat("WEAPON_CARBINERIFLE"), 180, 0, 1);
+                N::GIVE_WEAPON_TO_PED(gState.suspectPed2, Joaat("WEAPON_CARBINERIFLE"), 180, 0, 1);
+                N::GIVE_WEAPON_TO_PED(gState.suspectPed3, Joaat("WEAPON_PUMPSHOTGUN"), 60, 0, 1);
+                N::TASK_VEHICLE_DRIVE_WANDER(gState.suspectPed, gState.suspectVeh, 28.0f, 786468);
+                SetMsg("CALLOUT: Cuop xe cho tien boc thep (3 ten co sung)! Goi SWAT + Air-1!",
+                       "~r~[HEIST]~s~ Cuop xe cho tien Stockade! Goi SWAT & Air-1!");
+            } else if (gState.calloutType == 7) { // Hostage rescue
+                gState.suspectPed = N::CREATE_PED(26, gState.pendingSuspectModel, nodePos.x, nodePos.y, nodePos.z + 0.5f, 0.0f);
+                gState.hostagePed = N::CREATE_PED(5, gState.pendingExtraModel, nodePos.x + 2.2f, nodePos.y, nodePos.z + 0.5f, 0.0f);
+                N::GIVE_WEAPON_TO_PED(gState.suspectPed, Joaat("WEAPON_PISTOL"), 80, 0, 1);
+                N::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(gState.hostagePed, 1);
+                N::TASK_HANDS_UP(gState.hostagePed, 120000, gState.suspectPed);
+                N::TASK_COMBAT_PED(gState.suspectPed, ped);
+                gState.hostageBlip = N::ADD_BLIP_FOR_ENTITY(gState.hostagePed);
+                N::SET_BLIP_COLOUR(gState.hostageBlip, 2);
+                SetMsg("CALLOUT: Giai cuu con tin (cham XANH)! Ha ten bat coc, bao ve con tin!",
+                       "~r~[HOSTAGE]~s~ Giai cuu con tin! Bao ve cham xanh!");
+            } else if (gState.calloutType == 8) { // Illegal street race
+                gState.suspectVeh = N::CREATE_VEHICLE(gState.pendingSuspectVehModel, nodePos.x, nodePos.y, nodePos.z + 0.5f, 0.0f);
+                gState.suspectVeh2 = N::CREATE_VEHICLE(gState.pendingExtraModel, nodePos.x + 4.5f, nodePos.y + 4.5f, nodePos.z + 0.5f, 0.0f);
+                gState.suspectPed = N::CREATE_PED(26, gState.pendingSuspectModel, nodePos.x, nodePos.y, nodePos.z + 0.5f, 0.0f);
+                gState.suspectPed2 = N::CREATE_PED(26, gState.pendingSuspectModel, nodePos.x + 4.5f, nodePos.y, nodePos.z + 0.5f, 0.0f);
+                N::TASK_WARP_PED_INTO_VEHICLE(gState.suspectPed, gState.suspectVeh, -1);
+                N::TASK_WARP_PED_INTO_VEHICLE(gState.suspectPed2, gState.suspectVeh2, -1);
+                N::TASK_VEHICLE_DRIVE_WANDER(gState.suspectPed, gState.suspectVeh, 46.0f, 786468);
+                N::TASK_VEHICLE_DRIVE_WANDER(gState.suspectPed2, gState.suspectVeh2, 46.0f, 786468);
+                SetMsg("CALLOUT: Dua xe trai phep (2 sieu xe)! Dung ROADBLOCK / SPIKE STRIP!",
+                       "~r~[STREET RACE]~s~ 2 sieu xe dang dua trai phep!");
+            } else if (gState.pendingSuspectVehModel != 0) {
                 gState.suspectVeh = N::CREATE_VEHICLE(gState.pendingSuspectVehModel, nodePos.x, nodePos.y, nodePos.z + 0.5f, 0.0f);
                 gState.suspectPed = N::CREATE_PED(26, gState.pendingSuspectModel, nodePos.x + 2.0f, nodePos.y, nodePos.z + 0.5f, 0.0f);
                 N::TASK_WARP_PED_INTO_VEHICLE(gState.suspectPed, gState.suspectVeh, -1);
@@ -540,26 +813,24 @@ static void OnPoliceTick() {
                     N::GIVE_WEAPON_TO_PED(gState.suspectPed, Joaat("WEAPON_MICROSMG"), 120, 0, 1);
                     N::GIVE_WEAPON_TO_PED(gState.suspectPed2, Joaat("WEAPON_MICROSMG"), 120, 0, 1);
                     N::TASK_VEHICLE_DRIVE_WANDER(gState.suspectPed, gState.suspectVeh, 34.0f, 786468);
-                    SetMsg("CALLOUT: Bang dang co sung (2 ten) dang bo chay!", "~r~[CALLOUT]~s~ Bang dang co vu khi bo chay! Goi SWAT ho tro!");
+                    SetMsg("CALLOUT: Bang dang co sung (2 ten) bo chay!", "~r~[CALLOUT]~s~ Bang dang co vu khi bo chay!");
                 } else if (gState.calloutType == 3) {
                     N::TASK_VEHICLE_DRIVE_WANDER(gState.suspectPed, gState.suspectVeh, 16.0f, 786468);
-                    SetMsg("CALLOUT: Tai xe say xin lai xe nguy hiem!", "~y~[CALLOUT]~s~ Tai xe say xin! Lai gan bam PULL OVER.");
-                } else if (gState.calloutType == 5) {
-                    N::TASK_VEHICLE_DRIVE_WANDER(gState.suspectPed, gState.suspectVeh, 45.0f, 786468);
-                    SetMsg("CALLOUT: Sieu xe bi danh cap dang phong toc do cao!", "~r~[CALLOUT]~s~ Sieu xe bi trom! Dung SPIKE STRIP chan lai!");
+                    SetMsg("CALLOUT: Tai xe say xin! Lai gan bam PULL OVER.", "~y~[CALLOUT]~s~ Tai xe say xin nguy hiem!");
                 } else {
-                    N::TASK_VEHICLE_DRIVE_WANDER(gState.suspectPed, gState.suspectVeh, 32.0f, 786468);
-                    SetMsg("CALLOUT: Xe bo chay toc do cao! Theo cham do GPS.", "~r~[CALLOUT]~s~ Xe bo chay! Truy duoi theo cham do.");
+                    N::TASK_VEHICLE_DRIVE_WANDER(gState.suspectPed, gState.suspectVeh, gState.calloutType == 5 ? 44.0f : 32.0f, 786468);
+                    SetMsg(gState.calloutType == 5 ? "CALLOUT: Sieu xe bi danh cap! Dung ROADBLOCK/SPIKE." : "CALLOUT: Xe bo chay toc do cao!",
+                           "~r~[CALLOUT]~s~ Xe bo chay! Theo cham do GPS.");
                 }
             } else {
                 gState.suspectPed = N::CREATE_PED(26, gState.pendingSuspectModel, nodePos.x, nodePos.y, nodePos.z + 0.5f, 0.0f);
                 if (gState.calloutType == 4) {
                     N::TASK_SMART_FLEE_PED(gState.suspectPed, ped, 250.0f);
-                    SetMsg("CALLOUT: Toi pham truy na chay bo! Dung Taser/ARREST.", "~y~[CALLOUT]~s~ Doi tuong truy na chay bo!");
+                    SetMsg("CALLOUT: Toi pham truy na chay bo! Dung K9 ATTACK hoac Taser.", "~y~[CALLOUT]~s~ Toi pham chay bo!");
                 } else {
                     N::GIVE_WEAPON_TO_PED(gState.suspectPed, Joaat("WEAPON_PISTOL"), 80, 0, 1);
                     N::TASK_COMBAT_PED(gState.suspectPed, ped);
-                    SetMsg("CALLOUT: Doi tuong co vu khi nguy hiem!", "~r~[CALLOUT]~s~ Doi tuong co vu khi! Can than tiep can.");
+                    SetMsg("CALLOUT: Doi tuong co vu khi nguy hiem!", "~r~[CALLOUT]~s~ Doi tuong co vu khi!");
                 }
             }
 
@@ -569,76 +840,118 @@ static void OnPoliceTick() {
 
             N::SET_MODEL_AS_NO_LONGER_NEEDED(gState.pendingSuspectModel);
             if (gState.pendingSuspectVehModel != 0) N::SET_MODEL_AS_NO_LONGER_NEEDED(gState.pendingSuspectVehModel);
+            if (gState.pendingExtraModel != 0) N::SET_MODEL_AS_NO_LONGER_NEEDED(gState.pendingExtraModel);
             gState.waitingCalloutSpawn = false;
         }
     }
 
-    // Pending Local Backup
+    // Pending Backup & SWAT
     if (gState.waitingBackupSpawn && N::HAS_MODEL_LOADED(Joaat("police")) && N::HAS_MODEL_LOADED(Joaat("s_m_y_cop_01"))) {
         auto pPos = N::GET_ENTITY_COORDS(ped);
         rage::Vector3 sp(pPos.x + 22.0f, pPos.y + 22.0f, pPos.z), rp;
         if (N::GET_CLOSEST_VEHICLE_NODE(sp.x, sp.y, sp.z, &rp)) sp = rp;
         int bv = N::CREATE_VEHICLE(Joaat("police"), sp.x, sp.y, sp.z + 0.5f, 0.0f);
         N::SET_VEHICLE_SIREN(bv, 1);
+        gState.supportEntities.push_back(bv);
         for (int i = 0; i < 2; ++i) {
             int c = N::CREATE_PED(6, Joaat("s_m_y_cop_01"), sp.x + (i ? 1.5f : -1.5f), sp.y, sp.z + 0.5f, 0.0f);
-            N::SET_PED_AS_COP(c, 1);
-            N::SET_PED_ARMOUR(c, 100);
+            N::SET_PED_AS_COP(c, 1); N::SET_PED_ARMOUR(c, 100);
             N::GIVE_WEAPON_TO_PED(c, Joaat("WEAPON_COMBATPISTOL"), 120, 0, 1);
             if (gState.suspectPed != 0 && N::DOES_ENTITY_EXIST(gState.suspectPed)) N::TASK_COMBAT_PED(c, gState.suspectPed);
+            gState.supportEntities.push_back(c);
         }
         N::SET_MODEL_AS_NO_LONGER_NEEDED(Joaat("police"));
         N::SET_MODEL_AS_NO_LONGER_NEEDED(Joaat("s_m_y_cop_01"));
         gState.waitingBackupSpawn = false;
-        SetMsg("Chi vien LSPD da toi hien truong!", "~b~[LSPD]~s~ 2 canh sat chi vien da toi!");
+        SetMsg("2 canh sat chi vien da toi hien truong!", "~b~[LSPD]~s~ Chi vien da co mat!");
     }
 
-    // Pending SWAT Backup
     if (gState.waitingSwatSpawn && N::HAS_MODEL_LOADED(Joaat("fbi2")) && N::HAS_MODEL_LOADED(Joaat("s_m_y_swat_01"))) {
         auto pPos = N::GET_ENTITY_COORDS(ped);
         rage::Vector3 sp(pPos.x - 24.0f, pPos.y + 24.0f, pPos.z), rp;
         if (N::GET_CLOSEST_VEHICLE_NODE(sp.x, sp.y, sp.z, &rp)) sp = rp;
         int sv = N::CREATE_VEHICLE(Joaat("fbi2"), sp.x, sp.y, sp.z + 0.5f, 0.0f);
         N::SET_VEHICLE_SIREN(sv, 1);
+        gState.supportEntities.push_back(sv);
         for (int i = 0; i < 4; ++i) {
             int c = N::CREATE_PED(6, Joaat("s_m_y_swat_01"), sp.x + (i - 1.5f) * 1.4f, sp.y, sp.z + 0.5f, 0.0f);
-            N::SET_PED_AS_COP(c, 1);
-            N::SET_PED_ARMOUR(c, 100);
+            N::SET_PED_AS_COP(c, 1); N::SET_PED_ARMOUR(c, 100);
             N::GIVE_WEAPON_TO_PED(c, Joaat("WEAPON_CARBINERIFLE"), 240, 0, 1);
             int tgt = (i >= 2 && gState.suspectPed2 != 0 && N::DOES_ENTITY_EXIST(gState.suspectPed2)) ? gState.suspectPed2 : gState.suspectPed;
             if (tgt != 0 && N::DOES_ENTITY_EXIST(tgt)) N::TASK_COMBAT_PED(c, tgt);
+            gState.supportEntities.push_back(c);
         }
         N::SET_MODEL_AS_NO_LONGER_NEEDED(Joaat("fbi2"));
         N::SET_MODEL_AS_NO_LONGER_NEEDED(Joaat("s_m_y_swat_01"));
         gState.waitingSwatSpawn = false;
-        SetMsg("Doi dac nhiem SWAT (4 nguoi) da trien khai!", "~b~[SWAT]~s~ Doi dac nhiem NOOSE da toi hien truong!");
+        SetMsg("Doi dac nhiem SWAT (4 nguoi) da trien khai!", "~b~[SWAT]~s~ NOOSE da toi hien truong!");
     }
 
-    // Complete Prisoner Transport
-    if (gState.waitingTransport && gState.tickCounter >= gState.transportFinishTick) {
-        if (gState.suspectPed != 0 && N::DOES_ENTITY_EXIST(gState.suspectPed)) {
-            int s = gState.suspectPed;
-            N::DELETE_PED(&s);
+    // Periodic 0.35s real-time checks (spike strip, auto-close dead suspect, transport, tow, drop-off)
+    if (now - gState.lastCheckSec >= 0.35) {
+        gState.lastCheckSec = now;
+
+        // Spike Strip check
+        if (gState.spikeObj != 0 && !gState.spikePopped &&
+            gState.suspectVeh != 0 && N::DOES_ENTITY_EXIST(gState.suspectVeh)) {
+            auto vPos = N::GET_ENTITY_COORDS(gState.suspectVeh);
+            if (Dist3D(vPos, gState.spikePos) < 5.5f) {
+                N::SET_VEHICLE_TYRE_BURST(gState.suspectVeh, 0, 1, 1000.0f);
+                N::SET_VEHICLE_TYRE_BURST(gState.suspectVeh, 1, 1, 1000.0f);
+                N::SET_VEHICLE_TYRE_BURST(gState.suspectVeh, 4, 1, 1000.0f);
+                N::SET_VEHICLE_TYRE_BURST(gState.suspectVeh, 5, 1, 1000.0f);
+                gState.spikePopped = true;
+                SetMsg("TRUNG DINH! Xe nghi pham da no 4 lop!", "~g~[SPIKE]~s~ Xe nghi pham da can dinh no 4 lop!");
+            }
         }
-        gState.arrestCount++;
-        CleanupCallout(false);
-        char msg[128];
-        std::snprintf(msg, sizeof(msg), "Xe ap giai da dua nghi pham ve don! Tong bat: %d", gState.arrestCount);
-        SetMsg(msg, "~g~[TRANSPORT]~s~ Da ban giao nghi pham thanh cong!");
-    }
 
-    // Drop-off at nearest Police Station
-    if (gState.suspectInPatrolCar && gState.suspectPed != 0 && (gState.tickCounter % 20 == 0)) {
-        auto pPos = N::GET_ENTITY_COORDS(ped);
-        const auto& st = kStations[gState.targetStationIdx];
-        if (Dist3D(pPos, rage::Vector3(st.x, st.y, st.z)) < 28.0f) {
-            int s = gState.suspectPed;
-            N::DELETE_PED(&s);
-            gState.arrestCount++;
+        // Auto-complete callout if primary suspect is dead (prevents stuck cases)
+        if (!gState.isTrafficStop && !gState.waitingCalloutSpawn &&
+            gState.suspectPed != 0 && N::DOES_ENTITY_EXIST(gState.suspectPed) &&
+            N::IS_ENTITY_DEAD(gState.suspectPed)) {
+            bool hostageAlive = (gState.hostagePed != 0 && N::DOES_ENTITY_EXIST(gState.hostagePed) && !N::IS_ENTITY_DEAD(gState.hostagePed));
+            int bonus = hostageAlive ? 2500 : 1200;
+            AwardCashAndXp(bonus, hostageAlive ? 2 : 1);
             CleanupCallout(false);
             char msg[128];
-            std::snprintf(msg, sizeof(msg), "Da ban giao tai %s! Tong bat: %d", st.name, gState.arrestCount);
-            SetMsg(msg, "~g~[LSPD]~s~ Da ban giao nghi pham tai don thanh cong!");
+            std::snprintf(msg, sizeof(msg), hostageAlive
+                ? "Giai cuu con tin thanh cong! Thuong +$%d"
+                : "Nghi pham da bi ha guc! Dong vu an (+$%d).", bonus);
+            SetMsg(msg, "~g~[LSPD]~s~ Hoan thanh vu an! Da cong tien thuong.");
+        }
+
+        // Transport completion
+        if (gState.waitingTransport && now >= gState.transportFinishSec) {
+            if (gState.suspectPed != 0 && N::DOES_ENTITY_EXIST(gState.suspectPed)) N::DELETE_PED(&gState.suspectPed);
+            gState.arrestCount++;
+            AwardCashAndXp(1500, 1);
+            CleanupCallout(false);
+            SetMsg("Xe ap giai da dua nghi pham ve don! (+$1,500)", "~g~[TRANSPORT]~s~ Ban giao thanh cong (+$1,500)!");
+        }
+
+        // Tow completion
+        if (gState.waitingTowFinish && now >= gState.towFinishSec) {
+            if (gState.suspectVeh != 0 && N::DOES_ENTITY_EXIST(gState.suspectVeh)) {
+                N::DELETE_VEHICLE(&gState.suspectVeh);
+                gState.suspectVeh = 0;
+            }
+            gState.waitingTowFinish = false;
+            SetMsg("Xe cuu ho TOW da cau xe vi pham khoi hien truong!", "~g~[TOW]~s~ Da don xe vi pham!");
+        }
+
+        // Station drop-off
+        if (gState.suspectInPatrolCar && gState.suspectPed != 0) {
+            auto pPos = N::GET_ENTITY_COORDS(ped);
+            const auto& st = kStations[gState.targetStationIdx];
+            if (Dist3D(pPos, rage::Vector3(st.x, st.y, st.z)) < 28.0f) {
+                N::DELETE_PED(&gState.suspectPed);
+                gState.arrestCount++;
+                AwardCashAndXp(2000, 2);
+                CleanupCallout(false);
+                char msg[128];
+                std::snprintf(msg, sizeof(msg), "Ban giao thanh cong tai %s! (+$2,000)", st.name);
+                SetMsg(msg, "~g~[LSPD]~s~ Da ban giao nghi pham tai don (+$2,000)!");
+            }
         }
     }
 }
@@ -788,20 +1101,15 @@ static void* HookWatcherThread(void*) {
         usleep(1000);
     }
     if (ctx.path.empty()) return nullptr;
-    gState.libFound = true;
 
     void* symWait = nullptr;
     void* symUpdate = nullptr;
     ResolveElfSymbols(ctx.path, ctx.base, symWait, symUpdate);
-    gState.coreMatched = (NativeRegistry::Instance().Find("PLAYER_ID") != nullptr &&
-                          NativeRegistry::Instance().Find("CREATE_VEHICLE") != nullptr);
 
     if (symWait) {
         A64HookFunction(symWait, reinterpret_cast<void*>(HookedWait), reinterpret_cast<void**>(&gOrigWait));
-        gState.waitHooked = (gOrigWait != nullptr);
     } else if (symUpdate) {
         A64HookFunction(symUpdate, reinterpret_cast<void*>(HookedUpdate), reinterpret_cast<void**>(&gOrigUpdate));
-        gState.waitHooked = (gOrigUpdate != nullptr);
     }
     return nullptr;
 }
@@ -826,9 +1134,10 @@ Java_com_thegwchr_fuzzy_police_PoliceBridge_nativeGetStatus(JNIEnv* env, jclass)
         std::lock_guard<std::mutex> lk(gMsgMutex);
         msg = gState.lastMsg;
     }
-    char buf[320];
+    char buf[360];
     std::snprintf(buf, sizeof(buf),
-                  "Duty:%s | Auto:%s | Bat:%d | Phat:%d\n%s",
+                  "[%s] Duty:%s | Auto:%s | Bat:%d | Phat:%d\n%s",
+                  CurrentRank(),
                   gState.onDuty ? "ON" : "OFF",
                   gState.autoDispatch ? "ON" : "OFF",
                   gState.arrestCount,

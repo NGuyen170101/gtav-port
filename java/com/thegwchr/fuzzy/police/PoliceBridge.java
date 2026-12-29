@@ -16,6 +16,14 @@ public final class PoliceBridge {
     public static final int CMD_CALL_SWAT        = 13;
     public static final int CMD_CYCLE_CAR        = 14;
     public static final int CMD_CYCLE_UNIFORM    = 15;
+    public static final int CMD_K9_TOGGLE        = 16;
+    public static final int CMD_K9_ATTACK        = 17;
+    public static final int CMD_K9_SNIFF         = 18;
+    public static final int CMD_AIR1_HELI        = 19;
+    public static final int CMD_ROADBLOCK        = 20;
+    public static final int CMD_EMS_TOW          = 21;
+    public static final int CMD_FIX_CAR          = 22;
+    public static final int CMD_CLEAN_SCENE      = 23;
 
     private static volatile boolean loaded = false;
     private static volatile String loadErr = null;

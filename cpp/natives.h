@@ -23,14 +23,14 @@ struct Vector3 {
 };
 
 struct scrThreadInfo {
-    void*     ResultPtr;      // 0x00
-    int32_t   ArgCount;       // 0x08
-    int32_t   _pad0;          // 0x0C
-    uint64_t* ArgPtr;         // 0x10
-    int32_t   BufferCount;    // 0x18
-    int32_t   _pad1;          // 0x1C
-    void*     OrigPtr[4];     // 0x20
-    float     Buffer[4][4];   // 0x40
+    void*     ResultPtr;
+    int32_t   ArgCount;
+    int32_t   _pad0;
+    uint64_t* ArgPtr;
+    int32_t   BufferCount;
+    int32_t   _pad1;
+    void*     OrigPtr[4];
+    float     Buffer[4][4];
 };
 
 using NativeHandler = void (*)(scrThreadInfo&);
@@ -151,10 +151,13 @@ inline void SET_MODEL_AS_NO_LONGER_NEEDED(uint32_t m) { Invoke<void>("SET_MODEL_
 
 inline rage::Vector3 GET_ENTITY_COORDS(int e, int alive = 1) { return Invoke<rage::Vector3>("GET_ENTITY_COORDS", e, alive); }
 inline float GET_ENTITY_HEADING(int e) { return Invoke<float>("GET_ENTITY_HEADING", e); }
+inline void SET_ENTITY_HEADING(int e, float h) { Invoke<void>("SET_ENTITY_HEADING", e, h); }
 inline float GET_ENTITY_SPEED(int e) { return Invoke<float>("GET_ENTITY_SPEED", e); }
 inline int DOES_ENTITY_EXIST(int e) { return Invoke<int>("DOES_ENTITY_EXIST", e); }
 inline int IS_ENTITY_DEAD(int e) { return Invoke<int>("IS_ENTITY_DEAD", e, 0); }
+inline void SET_ENTITY_INVINCIBLE(int e, int t) { Invoke<void>("SET_ENTITY_INVINCIBLE", e, t); }
 inline void SET_ENTITY_AS_MISSION_ENTITY(int e, int p1 = 1, int p2 = 1) { Invoke<void>("SET_ENTITY_AS_MISSION_ENTITY", e, p1, p2); }
+inline void SET_ENTITY_AS_NO_LONGER_NEEDED(int* e) { Invoke<void>("SET_ENTITY_AS_NO_LONGER_NEEDED", e); }
 
 inline int CREATE_PED(int t, uint32_t m, float x, float y, float z, float h) { return Invoke<int>("CREATE_PED", t, m, x, y, z, h, 0, 1); }
 inline void DELETE_PED(int* p) { Invoke<void>("DELETE_PED", p); }
@@ -172,6 +175,7 @@ inline void DELETE_VEHICLE(int* v) { Invoke<void>("DELETE_VEHICLE", v); }
 inline int GET_CLOSEST_VEHICLE(float x, float y, float z, float r) { return Invoke<int>("GET_CLOSEST_VEHICLE", x, y, z, r, 0, 70); }
 inline int GET_PED_IN_VEHICLE_SEAT(int v, int seat) { return Invoke<int>("GET_PED_IN_VEHICLE_SEAT", v, seat, 0); }
 inline void SET_VEHICLE_SIREN(int v, int t) { Invoke<void>("SET_VEHICLE_SIREN", v, t); }
+inline void SET_VEHICLE_SEARCHLIGHT(int v, int t, int ai) { Invoke<void>("SET_VEHICLE_SEARCHLIGHT", v, t, ai); }
 inline void SET_VEHICLE_FORWARD_SPEED(int v, float s) { Invoke<void>("SET_VEHICLE_FORWARD_SPEED", v, s); }
 inline void SET_VEHICLE_ENGINE_ON(int v, int val, int inst, int noAuto) { Invoke<void>("SET_VEHICLE_ENGINE_ON", v, val, inst, noAuto); }
 inline void SET_VEHICLE_FIXED(int v) { Invoke<void>("SET_VEHICLE_FIXED", v); }
@@ -189,6 +193,7 @@ inline void TASK_LEAVE_VEHICLE(int p, int v, int flags = 0) { Invoke<void>("TASK
 inline void TASK_ENTER_VEHICLE(int p, int v, int t, int seat, float spd, int flg) { Invoke<void>("TASK_ENTER_VEHICLE", p, v, t, seat, spd, flg, 0); }
 inline void TASK_WARP_PED_INTO_VEHICLE(int p, int v, int seat) { Invoke<void>("TASK_WARP_PED_INTO_VEHICLE", p, v, seat); }
 inline void TASK_VEHICLE_DRIVE_WANDER(int p, int v, float spd, int style) { Invoke<void>("TASK_VEHICLE_DRIVE_WANDER", p, v, spd, style); }
+inline void TASK_HELI_CHASE(int pilot, int target, float ox, float oy, float oz) { Invoke<void>("TASK_HELI_CHASE", pilot, target, ox, oy, oz); }
 inline void TASK_FOLLOW_TO_OFFSET_OF_ENTITY(int p, int t, float ox, float oy, float oz, float spd, int dur, float stopR, int persist) {
     Invoke<void>("TASK_FOLLOW_TO_OFFSET_OF_ENTITY", p, t, ox, oy, oz, spd, dur, stopR, persist);
 }
@@ -203,6 +208,9 @@ inline void SET_BLIP_COLOUR(int b, int c) { Invoke<void>("SET_BLIP_COLOUR", b, c
 inline void SET_BLIP_ROUTE(int b, int e) { Invoke<void>("SET_BLIP_ROUTE", b, e); }
 inline void REMOVE_BLIP(int* b) { Invoke<void>("REMOVE_BLIP", b); }
 inline void PLAY_SOUND_FRONTEND(const char* name, const char* set) { Invoke<void>("PLAY_SOUND_FRONTEND", -1, name, set, 1); }
+
+inline int STAT_GET_INT(uint32_t h, int* outVal) { return Invoke<int>("STAT_GET_INT", h, outVal, -1); }
+inline int STAT_SET_INT(uint32_t h, int val, int save = 1) { return Invoke<int>("STAT_SET_INT", h, val, save); }
 
 inline void SHOW_NOTIFICATION(const char* text) {
     Invoke<void>("BEGIN_TEXT_COMMAND_THEFEED_POST", "STRING");
