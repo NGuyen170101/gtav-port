@@ -23,68 +23,75 @@ public final class PoliceHud {
         if (activity == null) return;
         PoliceBridge.ensureLoaded();
 
+        final Context appCtx = activity.getApplicationContext();
         final Handler handler = new Handler(Looper.getMainLooper());
         handler.postDelayed(new Runnable() {
             @Override
             public void run() {
-                if (activity.isFinishing() || activity.isDestroyed()) return;
-                if (overlayRoot != null) return;
+                if (overlayRoot != null && overlayRoot.isAttachedToWindow()) return;
+                overlayRoot = null;
 
-                final float dp = activity.getResources().getDisplayMetrics().density;
-                final WindowManager wm = (WindowManager) activity.getSystemService(Context.WINDOW_SERVICE);
+                boolean canOverlay = Settings.canDrawOverlays(appCtx);
+                String st = PoliceBridge.status();
+                Toast.makeText(appCtx, "LSPD: " + st + " | overlay=" + canOverlay, Toast.LENGTH_LONG).show();
+
+                final WindowManager wm = (WindowManager) (canOverlay
+                    ? appCtx.getSystemService(Context.WINDOW_SERVICE)
+                    : activity.getSystemService(Context.WINDOW_SERVICE));
                 if (wm == null) return;
 
-                boolean canOverlay = Settings.canDrawOverlays(activity);
                 View decor = activity.getWindow() != null ? activity.getWindow().getDecorView() : null;
                 if (!canOverlay && (decor == null || decor.getWindowToken() == null)) {
                     handler.postDelayed(this, 1000);
                     return;
                 }
 
-                LinearLayout root = new LinearLayout(activity);
-                root.setOrientation(LinearLayout.VERTICAL);
-                root.setGravity(Gravity.END);
+                final float dp = appCtx.getResources().getDisplayMetrics().density;
 
-                final LinearLayout panel = new LinearLayout(activity);
+                LinearLayout root = new LinearLayout(appCtx);
+                root.setOrientation(LinearLayout.VERTICAL);
+                root.setGravity(Gravity.CENTER_HORIZONTAL);
+
+                final LinearLayout panel = new LinearLayout(appCtx);
                 panel.setOrientation(LinearLayout.VERTICAL);
                 panel.setVisibility(View.GONE);
                 int pad = (int) (6 * dp);
                 panel.setPadding(pad, pad, pad, pad);
 
                 GradientDrawable panelBg = new GradientDrawable();
-                panelBg.setColor(0xDD0D1B2A);
+                panelBg.setColor(0xE60D1B2A);
                 panelBg.setCornerRadius(12 * dp);
                 panelBg.setStroke((int) (1 * dp), 0xFF3B82F6);
                 panel.setBackground(panelBg);
 
-                final TextView statusView = new TextView(activity);
+                final TextView statusView = new TextView(appCtx);
                 statusView.setTextColor(0xFF93C5FD);
                 statusView.setTextSize(10f);
                 statusView.setPadding(pad, 2, pad, pad);
-                statusView.setText("LSPD Ready");
+                statusView.setText(st);
                 panel.addView(statusView);
 
-                addBtn(activity, panel, dp, "Vao / Ra Ca Truc", 0xFF1D4ED8, PoliceBridge.CMD_TOGGLE_DUTY, statusView);
-                addBtn(activity, panel, dp, "Nhan Callout", 0xFFB91C1C, PoliceBridge.CMD_DISPATCH_CALLOUT, statusView);
-                addBtn(activity, panel, dp, "Chan Xe", 0xFFD97706, PoliceBridge.CMD_TRAFFIC_STOP, statusView);
-                addBtn(activity, panel, dp, "Cong Tay", 0xFF047857, PoliceBridge.CMD_ARREST_CUFF, statusView);
-                addBtn(activity, panel, dp, "Dua Len Xe", 0xFF0F766E, PoliceBridge.CMD_ESCORT_VEHICLE, statusView);
-                addBtn(activity, panel, dp, "Goi Chi Vien", 0xFF4338CA, PoliceBridge.CMD_CALL_BACKUP, statusView);
-                addBtn(activity, panel, dp, "Xoa Su Co", 0xFF475569, PoliceBridge.CMD_CLEAR_CALLOUT, statusView);
+                addBtn(appCtx, panel, dp, "Vao / Ra Ca Truc", 0xFF1D4ED8, PoliceBridge.CMD_TOGGLE_DUTY, statusView);
+                addBtn(appCtx, panel, dp, "Nhan Callout", 0xFFB91C1C, PoliceBridge.CMD_DISPATCH_CALLOUT, statusView);
+                addBtn(appCtx, panel, dp, "Chan Xe", 0xFFD97706, PoliceBridge.CMD_TRAFFIC_STOP, statusView);
+                addBtn(appCtx, panel, dp, "Cong Tay", 0xFF047857, PoliceBridge.CMD_ARREST_CUFF, statusView);
+                addBtn(appCtx, panel, dp, "Dua Len Xe", 0xFF0F766E, PoliceBridge.CMD_ESCORT_VEHICLE, statusView);
+                addBtn(appCtx, panel, dp, "Goi Chi Vien", 0xFF4338CA, PoliceBridge.CMD_CALL_BACKUP, statusView);
+                addBtn(appCtx, panel, dp, "Xoa Su Co", 0xFF475569, PoliceBridge.CMD_CLEAR_CALLOUT, statusView);
 
-                TextView toggle = new TextView(activity);
+                TextView toggle = new TextView(appCtx);
                 toggle.setText("LSPD");
                 toggle.setTextColor(Color.WHITE);
-                toggle.setTextSize(12f);
+                toggle.setTextSize(13f);
                 toggle.setGravity(Gravity.CENTER);
                 int hp = (int) (14 * dp);
                 int vp = (int) (7 * dp);
                 toggle.setPadding(hp, vp, hp, vp);
 
                 GradientDrawable badgeBg = new GradientDrawable();
-                badgeBg.setColor(0xEE1E3A8A);
+                badgeBg.setColor(0xFF1E3A8A);
                 badgeBg.setCornerRadius(16 * dp);
-                badgeBg.setStroke((int) (1.5f * dp), 0xFF60A5FA);
+                badgeBg.setStroke((int) (2 * dp), 0xFF60A5FA);
                 toggle.setBackground(badgeBg);
 
                 toggle.setOnClickListener(new View.OnClickListener() {
@@ -120,9 +127,10 @@ public final class PoliceHud {
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                     PixelFormat.TRANSLUCENT
                 );
-                lp.gravity = Gravity.TOP | Gravity.END;
-                lp.x = (int) (14 * dp);
+                lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+                lp.x = (int) (105 * dp);
                 lp.y = (int) (14 * dp);
+                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
                 if (!canOverlay && decor != null) {
                     lp.token = decor.getWindowToken();
                 }
@@ -131,16 +139,16 @@ public final class PoliceHud {
                     wm.addView(root, lp);
                     overlayRoot = root;
                 } catch (Throwable t) {
-                    Toast.makeText(activity, "Hay bat quyen Hien thi tren ung dung khac cho GTA V!", Toast.LENGTH_LONG).show();
+                    Toast.makeText(appCtx, "LSPD ERR: " + t.getClass().getSimpleName() + ": " + t.getMessage(), Toast.LENGTH_LONG).show();
                 }
             }
-        }, 2000);
+        }, 2500);
     }
 
-    private static void addBtn(Activity act, LinearLayout parent, float dp,
+    private static void addBtn(Context ctx, LinearLayout parent, float dp,
                                String label, int color, final int cmd,
                                final TextView statusView) {
-        TextView btn = new TextView(act);
+        TextView btn = new TextView(ctx);
         btn.setText(label);
         btn.setTextColor(Color.WHITE);
         btn.setTextSize(11f);
