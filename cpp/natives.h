@@ -46,6 +46,11 @@ public:
         return inst;
     }
 
+    void RegisterByName(const std::string& name, rage::NativeHandler fn) {
+        std::lock_guard<std::mutex> lock(mu_);
+        byName_[name] = fn;
+    }
+
     void Register(uint64_t hash, rage::NativeHandler fn) {
         std::lock_guard<std::mutex> lock(mu_);
         byHash_[hash] = fn;
@@ -76,6 +81,8 @@ public:
     rage::NativeHandler Find(const char* name, uint64_t fallbackHash) {
         std::lock_guard<std::mutex> lock(mu_);
         if (name) {
+            auto bn = byName_.find(name);
+            if (bn != byName_.end()) return bn->second;
             auto nit = nameToHash_.find(name);
             if (nit != nameToHash_.end()) {
                 auto hit = byHash_.find(nit->second);
@@ -89,7 +96,7 @@ public:
 
     size_t Count() const {
         std::lock_guard<std::mutex> lock(mu_);
-        return byHash_.size();
+        return byName_.empty() ? byHash_.size() : byName_.size();
     }
 
     bool ShvLoaded() const { return shvLoaded_; }
@@ -97,6 +104,7 @@ public:
 private:
     mutable std::mutex mu_;
     std::unordered_map<uint64_t, rage::NativeHandler> byHash_;
+    std::unordered_map<std::string, rage::NativeHandler> byName_;
     std::unordered_map<std::string, uint64_t> nameToHash_;
     bool shvLoaded_ = false;
 };

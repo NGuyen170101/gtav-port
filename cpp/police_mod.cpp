@@ -450,9 +450,16 @@ static bool ResolveElfSymbols(const std::string& dlpiPath, uintptr_t base,
         for (const auto& sym : syms) {
             if (sym.st_value == 0 || sym.st_name >= strtab.size()) continue;
             const char* name = &strtab[sym.st_name];
-            if (!outInsert && std::strcmp(name, kSymNativeInsert) == 0) {
-                outInsert = reinterpret_cast<void*>(base + static_cast<uintptr_t>(sym.st_value));
-            } else if (!outWait && std::strcmp(name, kSymScrThreadWait) == 0) {
+            const char* w = std::strstr(name, "scrWrapped_");
+            if (w) {
+                const char* end = std::strstr(w + 11, "4CallERN4rage9scrThread4InfoE");
+                if (end && end > w + 11) {
+                    std::string natName(w + 11, static_cast<size_t>(end - (w + 11)));
+                    NativeRegistry::Instance().RegisterByName(
+                        natName, reinterpret_cast<rage::NativeHandler>(base + static_cast<uintptr_t>(sym.st_value)));
+                }
+            }
+            if (!outWait && std::strcmp(name, kSymScrThreadWait) == 0) {
                 outWait = reinterpret_cast<void*>(base + static_cast<uintptr_t>(sym.st_value));
             } else if (!outUpdate && std::strcmp(name, kSymScrThreadUpdate) == 0) {
                 outUpdate = reinterpret_cast<void*>(base + static_cast<uintptr_t>(sym.st_value));
@@ -532,7 +539,8 @@ static void* HookWatcherThread(void*) {
     void* symUpdate = nullptr;
     ResolveElfSymbols(ctx.path, ctx.base, symInsert, symWait, symUpdate);
 
-    if (symInsert) {
+    gState.insertHooked = (NativeRegistry::Instance().Find("PLAYER_ID", 0) != nullptr && NativeRegistry::Instance().Find("CREATE_VEHICLE", 0) != nullptr);
+    if (false && symInsert) {
         A64HookFunction(symInsert, reinterpret_cast<void*>(HookedInsert),
                         reinterpret_cast<void**>(&gOrigInsert));
         gState.insertHooked = (gOrigInsert != nullptr);
