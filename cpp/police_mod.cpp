@@ -1,37 +1,35 @@
 #include <android/log.h>
 #include <dlfcn.h>
+#include <elf.h>
 #include <jni.h>
+#include <link.h>
 #include <pthread.h>
 #include <unistd.h>
 
 #include <atomic>
 #include <cmath>
 #include <cstdarg>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <mutex>
 #include <queue>
 #include <string>
+#include <vector>
 
 #include "And64InlineHook.hpp"
 #include "natives.h"
 
 #define LOG_TAG "PoliceMod"
-#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
-#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
-static constexpr const char* kLogFilePath =
-    "/sdcard/Android/data/com.thegwchr.fuzzy/files/police_mod.log";
-static constexpr const char* kShvNativesPath =
-    "/sdcard/Android/data/com.thegwchr.fuzzy/files/userdata/shv_natives.txt";
-
-// Exact exported mangled symbols verified in libgtav.so (v1.73)
 static constexpr const char* kSymNativeInsert =
     "_ZN4rage14scrCommandHashIPFvRNS_9scrThread4InfoEEE6InsertEmS5_";
 static constexpr const char* kSymScrThreadWait =
     "_ZN4rage9scrThread4WaitERNS0_4InfoE";
+static constexpr const char* kSymScrThreadUpdate =
+    "_ZN4rage9scrThread6UpdateEi";
 
-// Commands from PoliceHud.java
 enum PoliceCmd : int {
     CMD_TOGGLE_DUTY      = 1,
     CMD_DISPATCH_CALLOUT = 2,
@@ -42,27 +40,13 @@ enum PoliceCmd : int {
     CMD_CLEAR_CALLOUT    = 7
 };
 
-static void FileLog(const char* fmt, ...) {
-    FILE* f = std::fopen(kLogFilePath, "a");
-    if (!f) return;
-    va_list ap;
-    va_start(ap, fmt);
-    std::vfprintf(f, fmt, ap);
-    std::fprintf(f, "\n");
-    va_end(ap);
-    std::fclose(f);
-}
-
-// ---- Police Mode State ----
 struct PoliceState {
     bool onDuty = false;
-    bool hooksInstalled = false;
     bool libFound = false;
     bool insertHooked = false;
     bool waitHooked = false;
     int  arrestCount = 0;
 
-    // Pending model streaming (non-blocking across script ticks)
     uint32_t pendingDutyModel = 0;
     uint32_t pendingCarModel = 0;
     bool     waitingCalloutSpawn = false;
@@ -71,7 +55,6 @@ struct PoliceState {
     uint32_t pendingSuspectVehModel = 0;
     bool     waitingBackupSpawn = false;
 
-    // Active entities
     int patrolCar = 0;
     int suspectPed = 0;
     int suspectVeh = 0;
@@ -127,9 +110,6 @@ static void HandleCommand(int cmd) {
                 N::CLEAR_PLAYER_WANTED_LEVEL(player);
                 N::SET_POLICE_IGNORE_PLAYER(player, 1);
                 N::SHOW_NOTIFICATION("~b~[LSPD]~s~ Dang vao ca truc... (Dang tai dong phuc & xe)");
-                FileLog("Duty ON requested. Natives count=%zu shvLoaded=%d",
-                        NativeRegistry::Instance().Count(),
-                        NativeRegistry::Instance().ShvLoaded() ? 1 : 0);
             } else {
                 CleanupCallout(false);
                 N::SET_MAX_WANTED_LEVEL(5);
@@ -138,7 +118,6 @@ static void HandleCommand(int cmd) {
             }
             break;
         }
-
         case CMD_DISPATCH_CALLOUT: {
             if (!gState.onDuty) {
                 N::SHOW_NOTIFICATION("~r~[LSPD]~s~ Hay bat Vao Ca Truc truoc!");
@@ -156,7 +135,6 @@ static void HandleCommand(int cmd) {
             N::SHOW_NOTIFICATION("~b~[DISPATCH]~s~ Dang nhan tin bao su co...");
             break;
         }
-
         case CMD_TRAFFIC_STOP: {
             if (!gState.onDuty) break;
             if (gState.suspectVeh != 0 && N::DOES_ENTITY_EXIST(gState.suspectVeh)) {
@@ -178,7 +156,6 @@ static void HandleCommand(int cmd) {
             }
             break;
         }
-
         case CMD_ARREST_CUFF: {
             if (!gState.onDuty) break;
             if (gState.suspectPed == 0 || !N::DOES_ENTITY_EXIST(gState.suspectPed)) {
@@ -201,17 +178,16 @@ static void HandleCommand(int cmd) {
             N::TASK_HANDS_UP(gState.suspectPed, 60000, ped);
             N::SET_ENABLE_HANDCUFFS(gState.suspectPed, 1);
             gState.suspectCuffed = true;
-            N::SHOW_NOTIFICATION("~g~[LSPD]~s~ Da cong tay nghi pham! Bam 'Dua Len Xe' de ap giai.");
+            N::SHOW_NOTIFICATION("~g~[LSPD]~s~ Da cong tay nghi pham! Bam ESCORT de dua len xe.");
             break;
         }
-
         case CMD_ESCORT_VEHICLE: {
             if (!gState.onDuty || !gState.suspectCuffed ||
                 gState.suspectPed == 0 || !N::DOES_ENTITY_EXIST(gState.suspectPed)) {
                 N::SHOW_NOTIFICATION("~y~[LSPD]~s~ Hay cong tay nghi pham truoc.");
                 break;
             }
-            int targetVeh = N::GET_VEHICLE_PED_IS_IN(ped, 1); // last vehicle
+            int targetVeh = N::GET_VEHICLE_PED_IS_IN(ped, 1);
             if (targetVeh == 0) targetVeh = gState.patrolCar;
             if (targetVeh == 0 || !N::DOES_ENTITY_EXIST(targetVeh)) {
                 N::SHOW_NOTIFICATION("~r~[LSPD]~s~ Khong tim thay xe tuan tra gan day.");
@@ -219,10 +195,9 @@ static void HandleCommand(int cmd) {
             }
             N::TASK_ENTER_VEHICLE(gState.suspectPed, targetVeh, 15000, 1, 1.5f, 1);
             gState.suspectInPatrolCar = true;
-            N::SHOW_NOTIFICATION("~b~[LSPD]~s~ Dang dua nghi pham len ghe sau. Lai ve don Mission Row LSPD!");
+            N::SHOW_NOTIFICATION("~b~[LSPD]~s~ Dang dua nghi pham len ghe sau. Lai ve don Mission Row!");
             break;
         }
-
         case CMD_CALL_BACKUP: {
             if (!gState.onDuty) break;
             N::REQUEST_MODEL(Joaat("police"));
@@ -231,7 +206,6 @@ static void HandleCommand(int cmd) {
             N::SHOW_NOTIFICATION("~b~[DISPATCH]~s~ Dang dieu dong xe chi vien LSPD...");
             break;
         }
-
         case CMD_CLEAR_CALLOUT: {
             CleanupCallout(true);
             break;
@@ -242,12 +216,6 @@ static void HandleCommand(int cmd) {
 static void OnPoliceTick() {
     gState.tickCounter++;
 
-    // Try loading shv_natives.txt once after engine boots
-    if (!NativeRegistry::Instance().ShvLoaded() && (gState.tickCounter % 120 == 0)) {
-        NativeRegistry::Instance().LoadShvNativesFile(kShvNativesPath);
-    }
-
-    // Drain queued UI commands on the safe Script Thread
     {
         std::lock_guard<std::mutex> lock(gCmdMutex);
         while (!gCmdQueue.empty()) {
@@ -257,15 +225,15 @@ static void OnPoliceTick() {
         }
     }
 
+    if (NativeRegistry::Instance().Count() == 0) return;
+
     int player = N::PLAYER_ID();
     int ped = N::PLAYER_PED_ID();
 
-    // Keep Never Wanted active while on duty
     if (gState.onDuty && (gState.tickCounter % 30 == 0)) {
         N::CLEAR_PLAYER_WANTED_LEVEL(player);
     }
 
-    // Complete pending On-Duty model & patrol car spawn
     if (gState.pendingDutyModel != 0 && N::HAS_MODEL_LOADED(gState.pendingDutyModel)) {
         N::SET_PLAYER_MODEL(player, gState.pendingDutyModel);
         N::SET_MODEL_AS_NO_LONGER_NEEDED(gState.pendingDutyModel);
@@ -292,7 +260,6 @@ static void OnPoliceTick() {
         N::SHOW_NOTIFICATION("~g~[LSPD]~s~ Da vao ca truc! Xe tuan tra san sang.");
     }
 
-    // Complete pending Callout spawn
     if (gState.waitingCalloutSpawn) {
         bool pedReady = N::HAS_MODEL_LOADED(gState.pendingSuspectModel) != 0;
         bool vehReady = !gState.calloutIsPursuit || (N::HAS_MODEL_LOADED(gState.pendingSuspectVehModel) != 0);
@@ -325,7 +292,7 @@ static void OnPoliceTick() {
             }
 
             gState.suspectBlip = N::ADD_BLIP_FOR_ENTITY(gState.suspectPed);
-            N::SET_BLIP_COLOUR(gState.suspectBlip, 1); // Red
+            N::SET_BLIP_COLOUR(gState.suspectBlip, 1);
             N::SET_BLIP_ROUTE(gState.suspectBlip, 1);
 
             N::SET_MODEL_AS_NO_LONGER_NEEDED(gState.pendingSuspectModel);
@@ -336,7 +303,6 @@ static void OnPoliceTick() {
         }
     }
 
-    // Complete pending Backup spawn
     if (gState.waitingBackupSpawn) {
         uint32_t vehM = Joaat("police");
         uint32_t copM = Joaat("s_m_y_cop_01");
@@ -366,7 +332,6 @@ static void OnPoliceTick() {
         }
     }
 
-    // Check drop-off at Mission Row LSPD (441.0, -981.0, 30.6)
     if (gState.suspectInPatrolCar && gState.suspectPed != 0 && (gState.tickCounter % 20 == 0)) {
         auto pPos = N::GET_ENTITY_COORDS(ped);
         rage::Vector3 station(441.0f, -981.0f, 30.6f);
@@ -384,12 +349,129 @@ static void OnPoliceTick() {
     }
 }
 
+// ---- ELF64 .symtab + APK ZIP symbol resolver ----
+static uint16_t Rd16(const uint8_t* p) { return uint16_t(p[0]) | (uint16_t(p[1]) << 8); }
+static uint32_t Rd32(const uint8_t* p) {
+    return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+}
+
+static bool FindZipEntryOffset(FILE* f, const char* targetName, uint64_t& outOff) {
+    if (fseeko(f, 0, SEEK_END) != 0) return false;
+    off_t fsize = ftello(f);
+    if (fsize < 22) return false;
+    size_t tailLen = static_cast<size_t>(fsize < 65557 ? fsize : 65557);
+    std::vector<uint8_t> tail(tailLen);
+    if (fseeko(f, fsize - static_cast<off_t>(tailLen), SEEK_SET) != 0) return false;
+    if (std::fread(tail.data(), 1, tailLen, f) != tailLen) return false;
+
+    int eocd = -1;
+    for (int i = static_cast<int>(tailLen) - 22; i >= 0; --i) {
+        if (Rd32(&tail[i]) == 0x06054b50u) { eocd = i; break; }
+    }
+    if (eocd < 0) return false;
+
+    uint32_t cdSize = Rd32(&tail[eocd + 12]);
+    uint32_t cdOff  = Rd32(&tail[eocd + 16]);
+    std::vector<uint8_t> cd(cdSize);
+    if (fseeko(f, static_cast<off_t>(cdOff), SEEK_SET) != 0) return false;
+    if (std::fread(cd.data(), 1, cdSize, f) != cdSize) return false;
+
+    size_t tLen = std::strlen(targetName);
+    size_t pos = 0;
+    while (pos + 46 <= cd.size()) {
+        if (Rd32(&cd[pos]) != 0x02014b50u) break;
+        uint16_t method  = Rd16(&cd[pos + 10]);
+        uint16_t nLen    = Rd16(&cd[pos + 28]);
+        uint16_t exLen   = Rd16(&cd[pos + 30]);
+        uint16_t cmLen   = Rd16(&cd[pos + 32]);
+        uint32_t locOff  = Rd32(&cd[pos + 42]);
+        if (pos + 46 + nLen <= cd.size() && method == 0 && nLen == tLen &&
+            std::memcmp(&cd[pos + 46], targetName, tLen) == 0) {
+            uint8_t lh[30];
+            if (fseeko(f, static_cast<off_t>(locOff), SEEK_SET) != 0) return false;
+            if (std::fread(lh, 1, 30, f) != 30 || Rd32(lh) != 0x04034b50u) return false;
+            outOff = static_cast<uint64_t>(locOff) + 30 + Rd16(&lh[26]) + Rd16(&lh[28]);
+            return true;
+        }
+        pos += 46 + nLen + exLen + cmLen;
+    }
+    return false;
+}
+
+static bool ResolveElfSymbols(const std::string& dlpiPath, uintptr_t base,
+                              void*& outInsert, void*& outWait, void*& outUpdate) {
+    std::string filePath = dlpiPath;
+    std::string zipEntry;
+    size_t bang = dlpiPath.find("!/");
+    if (bang != std::string::npos) {
+        filePath = dlpiPath.substr(0, bang);
+        zipEntry = dlpiPath.substr(bang + 2);
+    }
+
+    FILE* f = std::fopen(filePath.c_str(), "rb");
+    if (!f) return false;
+
+    uint64_t elfOff = 0;
+    if (!zipEntry.empty()) {
+        if (!FindZipEntryOffset(f, zipEntry.c_str(), elfOff)) {
+            std::fclose(f);
+            return false;
+        }
+    }
+
+    Elf64_Ehdr ehdr{};
+    if (fseeko(f, static_cast<off_t>(elfOff), SEEK_SET) != 0 ||
+        std::fread(&ehdr, 1, sizeof(ehdr), f) != sizeof(ehdr) ||
+        std::memcmp(ehdr.e_ident, ELFMAG, SELFMAG) != 0 || ehdr.e_shoff == 0) {
+        std::fclose(f);
+        return false;
+    }
+
+    std::vector<Elf64_Shdr> shdrs(ehdr.e_shnum);
+    if (fseeko(f, static_cast<off_t>(elfOff + ehdr.e_shoff), SEEK_SET) != 0 ||
+        std::fread(shdrs.data(), sizeof(Elf64_Shdr), ehdr.e_shnum, f) != ehdr.e_shnum) {
+        std::fclose(f);
+        return false;
+    }
+
+    for (const auto& sh : shdrs) {
+        if ((sh.sh_type != SHT_SYMTAB && sh.sh_type != SHT_DYNSYM) ||
+            sh.sh_link >= shdrs.size() || sh.sh_entsize == 0) continue;
+        const auto& strSh = shdrs[sh.sh_link];
+        std::vector<char> strtab(strSh.sh_size);
+        if (fseeko(f, static_cast<off_t>(elfOff + strSh.sh_offset), SEEK_SET) != 0 ||
+            std::fread(strtab.data(), 1, strSh.sh_size, f) != strSh.sh_size) continue;
+
+        size_t count = sh.sh_size / sizeof(Elf64_Sym);
+        std::vector<Elf64_Sym> syms(count);
+        if (fseeko(f, static_cast<off_t>(elfOff + sh.sh_offset), SEEK_SET) != 0 ||
+            std::fread(syms.data(), sizeof(Elf64_Sym), count, f) != count) continue;
+
+        for (const auto& sym : syms) {
+            if (sym.st_value == 0 || sym.st_name >= strtab.size()) continue;
+            const char* name = &strtab[sym.st_name];
+            if (!outInsert && std::strcmp(name, kSymNativeInsert) == 0) {
+                outInsert = reinterpret_cast<void*>(base + static_cast<uintptr_t>(sym.st_value));
+            } else if (!outWait && std::strcmp(name, kSymScrThreadWait) == 0) {
+                outWait = reinterpret_cast<void*>(base + static_cast<uintptr_t>(sym.st_value));
+            } else if (!outUpdate && std::strcmp(name, kSymScrThreadUpdate) == 0) {
+                outUpdate = reinterpret_cast<void*>(base + static_cast<uintptr_t>(sym.st_value));
+            }
+        }
+    }
+
+    std::fclose(f);
+    return (outInsert != nullptr || outWait != nullptr || outUpdate != nullptr);
+}
+
 // ---- Hook trampolines ----
 using InsertFn = void (*)(void* self, uint64_t hash, rage::NativeHandler handler);
 using WaitFn   = void (*)(rage::scrThreadInfo& info);
+using UpdateFn = uint32_t (*)(void* self, int ops);
 
 static InsertFn gOrigInsert = nullptr;
 static WaitFn   gOrigWait   = nullptr;
+static UpdateFn gOrigUpdate = nullptr;
 static std::atomic<bool> gInPoliceTick{false};
 
 static void HookedInsert(void* self, uint64_t hash, rage::NativeHandler handler) {
@@ -401,11 +483,7 @@ static void HookedInsert(void* self, uint64_t hash, rage::NativeHandler handler)
     }
 }
 
-static void HookedWait(rage::scrThreadInfo& info) {
-    if (gOrigWait) {
-        gOrigWait(info);
-    }
-    // Re-entrancy guard: run Police tick once per frame window
+static void RunTickSafe() {
     bool expected = false;
     if (gInPoliceTick.compare_exchange_strong(expected, true)) {
         OnPoliceTick();
@@ -413,38 +491,61 @@ static void HookedWait(rage::scrThreadInfo& info) {
     }
 }
 
+static void HookedWait(rage::scrThreadInfo& info) {
+    if (gOrigWait) gOrigWait(info);
+    RunTickSafe();
+}
+
+static uint32_t HookedUpdate(void* self, int ops) {
+    uint32_t r = gOrigUpdate ? gOrigUpdate(self, ops) : 0;
+    RunTickSafe();
+    return r;
+}
+
+struct DlFindCtx {
+    uintptr_t base = 0;
+    std::string path;
+};
+
+static int FindLibGtavCb(struct dl_phdr_info* info, size_t, void* data) {
+    if (info->dlpi_name && std::strstr(info->dlpi_name, "libgtav.so")) {
+        auto* ctx = static_cast<DlFindCtx*>(data);
+        ctx->base = static_cast<uintptr_t>(info->dlpi_addr);
+        ctx->path = info->dlpi_name;
+        return 1;
+    }
+    return 0;
+}
+
 static void* HookWatcherThread(void*) {
-    FileLog("PoliceMod watcher started (pid=%d)", getpid());
-    void* handle = nullptr;
-    for (int i = 0; i < 60000; ++i) { // wait up to 60s for libgtav.so
-        handle = dlopen("libgtav.so", RTLD_NOLOAD);
-        if (handle) break;
+    DlFindCtx ctx;
+    for (int i = 0; i < 60000; ++i) {
+        dl_iterate_phdr(FindLibGtavCb, &ctx);
+        if (!ctx.path.empty()) break;
         usleep(1000);
     }
-    if (!handle) {
-        FileLog("ERROR: timeout waiting for libgtav.so");
-        return nullptr;
-    }
-
+    if (ctx.path.empty()) return nullptr;
     gState.libFound = true;
-    void* symInsert = dlsym(handle, kSymNativeInsert);
-    void* symWait   = dlsym(handle, kSymScrThreadWait);
-    FileLog("libgtav.so loaded. symInsert=%p symWait=%p", symInsert, symWait);
+
+    void* symInsert = nullptr;
+    void* symWait   = nullptr;
+    void* symUpdate = nullptr;
+    ResolveElfSymbols(ctx.path, ctx.base, symInsert, symWait, symUpdate);
 
     if (symInsert) {
         A64HookFunction(symInsert, reinterpret_cast<void*>(HookedInsert),
                         reinterpret_cast<void**>(&gOrigInsert));
-        gState.insertHooked = true;
-        FileLog("Hooked Insert OK (orig=%p)", reinterpret_cast<void*>(gOrigInsert));
+        gState.insertHooked = (gOrigInsert != nullptr);
     }
     if (symWait) {
         A64HookFunction(symWait, reinterpret_cast<void*>(HookedWait),
                         reinterpret_cast<void**>(&gOrigWait));
-        gState.waitHooked = true;
-        FileLog("Hooked Wait OK (orig=%p)", reinterpret_cast<void*>(gOrigWait));
+        gState.waitHooked = (gOrigWait != nullptr);
+    } else if (symUpdate) {
+        A64HookFunction(symUpdate, reinterpret_cast<void*>(HookedUpdate),
+                        reinterpret_cast<void**>(&gOrigUpdate));
+        gState.waitHooked = (gOrigUpdate != nullptr);
     }
-
-    gState.hooksInstalled = (symWait != nullptr);
     return nullptr;
 }
 
@@ -455,7 +556,6 @@ static void PoliceModInit() {
     pthread_detach(tid);
 }
 
-// ---- JNI exports called from PoliceBridge.java ----
 extern "C" JNIEXPORT void JNICALL
 Java_com_thegwchr_fuzzy_police_PoliceBridge_nativeCommand(JNIEnv*, jclass, jint cmd) {
     std::lock_guard<std::mutex> lock(gCmdMutex);
@@ -465,6 +565,13 @@ Java_com_thegwchr_fuzzy_police_PoliceBridge_nativeCommand(JNIEnv*, jclass, jint 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_thegwchr_fuzzy_police_PoliceBridge_nativeGetStatus(JNIEnv* env, jclass) {
     char buf[160];
-    std::snprintf(buf, sizeof(buf), "Duty:%s | N:%zu | T:%u | L:%d I:%d W:%d", gState.onDuty ? "ON" : "OFF", NativeRegistry::Instance().Count(), gState.tickCounter, gState.libFound ? 1 : 0, gState.insertHooked ? 1 : 0, gState.waitHooked ? 1 : 0);
+    std::snprintf(buf, sizeof(buf),
+                  "Duty:%s | N:%zu | T:%u | L:%d I:%d W:%d",
+                  gState.onDuty ? "ON" : "OFF",
+                  NativeRegistry::Instance().Count(),
+                  gState.tickCounter,
+                  gState.libFound ? 1 : 0,
+                  gState.insertHooked ? 1 : 0,
+                  gState.waitHooked ? 1 : 0);
     return env->NewStringUTF(buf);
 }
