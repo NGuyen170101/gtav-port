@@ -1,29 +1,36 @@
-package com.thegwchr.fuzzy.police;
+﻿package com.thegwchr.fuzzy.police;
 
 import android.app.Activity;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.PopupWindow;
 import android.widget.TextView;
 
 public final class PoliceHud {
-    private static boolean attached = false;
+    private static PopupWindow popup;
 
     public static void attach(final Activity activity) {
         if (activity == null) return;
         PoliceBridge.ensureLoaded();
 
-        activity.runOnUiThread(new Runnable() {
+        final Handler handler = new Handler(Looper.getMainLooper());
+        handler.postDelayed(new Runnable() {
             @Override
             public void run() {
-                if (attached) return;
+                if (activity.isFinishing() || activity.isDestroyed()) return;
                 View decor = activity.getWindow() != null ? activity.getWindow().getDecorView() : null;
-                if (!(decor instanceof ViewGroup)) return;
-                attached = true;
+                if (decor == null || decor.getWindowToken() == null) {
+                    handler.postDelayed(this, 1000);
+                    return;
+                }
+                if (popup != null && popup.isShowing()) return;
 
                 final float dp = activity.getResources().getDisplayMetrics().density;
 
@@ -38,7 +45,7 @@ public final class PoliceHud {
                 panel.setPadding(pad, pad, pad, pad);
 
                 GradientDrawable panelBg = new GradientDrawable();
-                panelBg.setColor(0xCC0D1B2A);
+                panelBg.setColor(0xDD0D1B2A);
                 panelBg.setCornerRadius(12 * dp);
                 panelBg.setStroke((int) (1 * dp), 0xFF3B82F6);
                 panel.setBackground(panelBg);
@@ -63,12 +70,12 @@ public final class PoliceHud {
                 toggle.setTextColor(Color.WHITE);
                 toggle.setTextSize(12f);
                 toggle.setGravity(Gravity.CENTER);
-                int hp = (int) (12 * dp);
+                int hp = (int) (14 * dp);
                 int vp = (int) (7 * dp);
                 toggle.setPadding(hp, vp, hp, vp);
 
                 GradientDrawable badgeBg = new GradientDrawable();
-                badgeBg.setColor(0xDD1E3A8A);
+                badgeBg.setColor(0xEE1E3A8A);
                 badgeBg.setCornerRadius(16 * dp);
                 badgeBg.setStroke((int) (1.5f * dp), 0xFF60A5FA);
                 toggle.setBackground(badgeBg);
@@ -93,17 +100,18 @@ public final class PoliceHud {
                 panelLp.topMargin = (int) (6 * dp);
                 root.addView(panel, panelLp);
 
-                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                popup = new PopupWindow(
+                    root,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.TOP | Gravity.END
+                    false
                 );
-                lp.topMargin = (int) (48 * dp);
-                lp.rightMargin = (int) (14 * dp);
-
-                ((ViewGroup) decor).addView(root, lp);
+                popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                popup.setOutsideTouchable(false);
+                popup.setTouchable(true);
+                popup.showAtLocation(decor, Gravity.TOP | Gravity.END, (int) (14 * dp), (int) (14 * dp));
             }
-        });
+        }, 1500);
     }
 
     private static void addBtn(Activity act, LinearLayout parent, float dp,
