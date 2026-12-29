@@ -32,14 +32,12 @@ public final class PoliceTrainerUi {
             card.setBackground(bg);
 
             LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            );
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             cardLp.bottomMargin = p6;
             card.setLayoutParams(cardLp);
 
             TextView title = new TextView(ctx);
-            title.setText("LSPD POLICE MODE");
+            title.setText("LSPD POLICE MODE v2.0");
             title.setTextColor(0xFF60A5FA);
             title.setTypeface(Typeface.DEFAULT_BOLD);
             title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
@@ -48,29 +46,33 @@ public final class PoliceTrainerUi {
             final TextView statusTv = new TextView(ctx);
             statusTv.setText(PoliceBridge.status());
             statusTv.setTextColor(0xFFE2E8F0);
-            statusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+            statusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
             statusTv.setPadding(0, Math.round(2 * d), 0, p4);
             card.addView(statusTv);
 
             addRow(ctx, card, statusTv, d,
-                new String[]{"ON/OFF DUTY", "CALLOUT", "PULL OVER"},
-                new int[]{PoliceBridge.CMD_TOGGLE_DUTY, PoliceBridge.CMD_DISPATCH_CALLOUT, PoliceBridge.CMD_TRAFFIC_STOP},
-                new int[]{0xFF1D4ED8, 0xFF1E293B, 0xFF1E293B}
-            );
+                new String[]{"ON/OFF DUTY", "AUTO DISPATCH", "CALLOUT"},
+                new int[]{PoliceBridge.CMD_TOGGLE_DUTY, PoliceBridge.CMD_TOGGLE_AUTO, PoliceBridge.CMD_DISPATCH_CALLOUT},
+                new int[]{0xFF1D4ED8, 0xFF0F766E, 0xFFB45309});
             addRow(ctx, card, statusTv, d,
-                new String[]{"ARREST", "ESCORT", "BACKUP"},
-                new int[]{PoliceBridge.CMD_ARREST_CUFF, PoliceBridge.CMD_ESCORT_VEHICLE, PoliceBridge.CMD_CALL_BACKUP},
-                new int[]{0xFF1E293B, 0xFF1E293B, 0xFF1E293B}
-            );
+                new String[]{"PULL OVER", "RADAR / ALPR", "ID / FRISK"},
+                new int[]{PoliceBridge.CMD_TRAFFIC_STOP, PoliceBridge.CMD_RADAR_ALPR, PoliceBridge.CMD_ID_FRISK},
+                new int[]{0xFF1E293B, 0xFF1E293B, 0xFF1E293B});
             addRow(ctx, card, statusTv, d,
-                new String[]{"CLEAR", "REFRESH STATUS"},
-                new int[]{PoliceBridge.CMD_CLEAR_CALLOUT, 0},
-                new int[]{0xFF7F1D1D, 0xFF334155}
-            );
+                new String[]{"ARREST", "ESCORT", "TRANSPORT"},
+                new int[]{PoliceBridge.CMD_ARREST_CUFF, PoliceBridge.CMD_ESCORT_VEHICLE, PoliceBridge.CMD_TRANSPORT},
+                new int[]{0xFF1E293B, 0xFF1E293B, 0xFF1E293B});
+            addRow(ctx, card, statusTv, d,
+                new String[]{"SPIKE STRIP", "BACKUP", "SWAT"},
+                new int[]{PoliceBridge.CMD_SPIKE_STRIP, PoliceBridge.CMD_CALL_BACKUP, PoliceBridge.CMD_CALL_SWAT},
+                new int[]{0xFF4C1D95, 0xFF1E293B, 0xFF1E3A8A});
+            addRow(ctx, card, statusTv, d,
+                new String[]{"PATROL CAR", "UNIFORM", "TICKET/CLEAR"},
+                new int[]{PoliceBridge.CMD_CYCLE_CAR, PoliceBridge.CMD_CYCLE_UNIFORM, PoliceBridge.CMD_CLEAR_OR_TICKET},
+                new int[]{0xFF334155, 0xFF334155, 0xFF7F1D1D});
 
             page.addView(card);
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) {}
     }
 
     private static void addRow(final Context ctx, LinearLayout parent, final TextView statusTv,
@@ -78,14 +80,12 @@ public final class PoliceTrainerUi {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        );
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         rlp.topMargin = Math.round(3 * d);
         row.setLayoutParams(rlp);
 
         int m2 = Math.round(2 * d);
-        int pv = Math.round(6 * d);
+        int pv = Math.round(5 * d);
 
         for (int i = 0; i < labels.length; i++) {
             final int cmd = cmds[i];
@@ -93,7 +93,7 @@ public final class PoliceTrainerUi {
             btn.setText(labels[i]);
             btn.setTextColor(Color.WHITE);
             btn.setTypeface(Typeface.DEFAULT_BOLD);
-            btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+            btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
             btn.setGravity(Gravity.CENTER);
             btn.setPadding(m2, pv, m2, pv);
 
@@ -110,16 +110,11 @@ public final class PoliceTrainerUi {
             btn.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    if (cmd > 0) {
-                        PoliceBridge.send(cmd);
-                    }
+                    if (cmd > 0) PoliceBridge.send(cmd);
                     statusTv.setText(PoliceBridge.status());
                     MAIN.postDelayed(new Runnable() {
-                        @Override
-                        public void run() {
-                            statusTv.setText(PoliceBridge.status());
-                        }
-                    }, 400);
+                        @Override public void run() { statusTv.setText(PoliceBridge.status()); }
+                    }, 450);
                 }
             });
             row.addView(btn);

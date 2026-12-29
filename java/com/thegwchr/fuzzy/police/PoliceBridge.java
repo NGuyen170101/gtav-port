@@ -7,7 +7,15 @@ public final class PoliceBridge {
     public static final int CMD_ARREST_CUFF      = 4;
     public static final int CMD_ESCORT_VEHICLE   = 5;
     public static final int CMD_CALL_BACKUP      = 6;
-    public static final int CMD_CLEAR_CALLOUT    = 7;
+    public static final int CMD_CLEAR_OR_TICKET  = 7;
+    public static final int CMD_TOGGLE_AUTO      = 8;
+    public static final int CMD_RADAR_ALPR       = 9;
+    public static final int CMD_ID_FRISK         = 10;
+    public static final int CMD_TRANSPORT        = 11;
+    public static final int CMD_SPIKE_STRIP      = 12;
+    public static final int CMD_CALL_SWAT        = 13;
+    public static final int CMD_CYCLE_CAR        = 14;
+    public static final int CMD_CYCLE_UNIFORM    = 15;
 
     private static volatile boolean loaded = false;
     private static volatile String loadErr = null;
@@ -27,24 +35,14 @@ public final class PoliceBridge {
     public static void send(int cmd) {
         ensureLoaded();
         if (loaded) {
-            try {
-                nativeCommand(cmd);
-            } catch (Throwable t) {
-                loadErr = t.getClass().getSimpleName() + ": " + t.getMessage();
-            }
+            try { nativeCommand(cmd); } catch (Throwable t) { loadErr = t.getMessage(); }
         }
     }
 
     public static String status() {
         ensureLoaded();
-        if (!loaded) {
-            return "ERR: " + (loadErr != null ? loadErr : "lib not loaded");
-        }
-        try {
-            return nativeGetStatus();
-        } catch (Throwable t) {
-            return "ERR: " + t.getClass().getSimpleName() + ": " + t.getMessage();
-        }
+        if (!loaded) return "ERR: " + (loadErr != null ? loadErr : "not loaded");
+        try { return nativeGetStatus(); } catch (Throwable t) { return "ERR: " + t.getMessage(); }
     }
 
     public static native void nativeCommand(int cmd);
