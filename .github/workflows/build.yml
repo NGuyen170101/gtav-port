@@ -47,7 +47,7 @@ jobs:
           javac --release 11 -cp "$ANDROID_JAR" -d build_java/classes java/com/thegwchr/fuzzy/police/*.java
           "$BUILD_TOOLS/d8" --lib "$ANDROID_JAR" --min-api 30 --output build_java/dex build_java/classes/com/thegwchr/fuzzy/police/*.class
 
-          curl -fsSL "https://repo1.maven.org/maven2/org/smali/baksmali/2.5.2/baksmali-2.5.2-fat.jar" -o build_java/baksmali.jar
+          curl -fsSL "https://github.com/baksmali/smali/releases/download/3.0.10/baksmali-3.0.10-fat.jar" -o build_java/baksmali.jar
           java -jar build_java/baksmali.jar d build_java/dex/classes.dex -o build_java/smali
 
       - name: Package drop-in artifact
