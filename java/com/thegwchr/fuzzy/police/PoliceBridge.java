@@ -10,13 +10,16 @@ public final class PoliceBridge {
     public static final int CMD_CLEAR_CALLOUT    = 7;
 
     private static volatile boolean loaded = false;
+    private static volatile String loadErr = null;
 
     public static void ensureLoaded() {
         if (!loaded) {
             try {
                 System.loadLibrary("police_mod");
                 loaded = true;
-            } catch (Throwable ignored) {
+                loadErr = null;
+            } catch (Throwable t) {
+                loadErr = t.getClass().getSimpleName() + ": " + t.getMessage();
             }
         }
     }
@@ -24,13 +27,24 @@ public final class PoliceBridge {
     public static void send(int cmd) {
         ensureLoaded();
         if (loaded) {
-            nativeCommand(cmd);
+            try {
+                nativeCommand(cmd);
+            } catch (Throwable t) {
+                loadErr = t.getClass().getSimpleName() + ": " + t.getMessage();
+            }
         }
     }
 
     public static String status() {
         ensureLoaded();
-        return loaded ? nativeGetStatus() : "Not loaded";
+        if (!loaded) {
+            return "ERR: " + (loadErr != null ? loadErr : "lib not loaded");
+        }
+        try {
+            return nativeGetStatus();
+        } catch (Throwable t) {
+            return "ERR: " + t.getClass().getSimpleName() + ": " + t.getMessage();
+        }
     }
 
     public static native void nativeCommand(int cmd);
