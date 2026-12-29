@@ -1,4 +1,4 @@
-﻿package com.thegwchr.fuzzy.police;
+package com.thegwchr.fuzzy.police;
 
 import android.app.Activity;
 import android.graphics.Color;
