@@ -57,6 +57,9 @@ static void FileLog(const char* fmt, ...) {
 struct PoliceState {
     bool onDuty = false;
     bool hooksInstalled = false;
+    bool libFound = false;
+    bool insertHooked = false;
+    bool waitHooked = false;
     int  arrestCount = 0;
 
     // Pending model streaming (non-blocking across script ticks)
@@ -413,16 +416,17 @@ static void HookedWait(rage::scrThreadInfo& info) {
 static void* HookWatcherThread(void*) {
     FileLog("PoliceMod watcher started (pid=%d)", getpid());
     void* handle = nullptr;
-    for (int i = 0; i < 600; ++i) { // wait up to 60s for libgtav.so
+    for (int i = 0; i < 60000; ++i) { // wait up to 60s for libgtav.so
         handle = dlopen("libgtav.so", RTLD_NOLOAD);
         if (handle) break;
-        usleep(100000);
+        usleep(1000);
     }
     if (!handle) {
         FileLog("ERROR: timeout waiting for libgtav.so");
         return nullptr;
     }
 
+    gState.libFound = true;
     void* symInsert = dlsym(handle, kSymNativeInsert);
     void* symWait   = dlsym(handle, kSymScrThreadWait);
     FileLog("libgtav.so loaded. symInsert=%p symWait=%p", symInsert, symWait);
@@ -430,11 +434,13 @@ static void* HookWatcherThread(void*) {
     if (symInsert) {
         A64HookFunction(symInsert, reinterpret_cast<void*>(HookedInsert),
                         reinterpret_cast<void**>(&gOrigInsert));
+        gState.insertHooked = true;
         FileLog("Hooked Insert OK (orig=%p)", reinterpret_cast<void*>(gOrigInsert));
     }
     if (symWait) {
         A64HookFunction(symWait, reinterpret_cast<void*>(HookedWait),
                         reinterpret_cast<void**>(&gOrigWait));
+        gState.waitHooked = true;
         FileLog("Hooked Wait OK (orig=%p)", reinterpret_cast<void*>(gOrigWait));
     }
 
@@ -459,10 +465,6 @@ Java_com_thegwchr_fuzzy_police_PoliceBridge_nativeCommand(JNIEnv*, jclass, jint 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_thegwchr_fuzzy_police_PoliceBridge_nativeGetStatus(JNIEnv* env, jclass) {
     char buf[160];
-    std::snprintf(buf, sizeof(buf),
-                  "Duty:%s | Natives:%zu | Arrests:%d",
-                  gState.onDuty ? "ON" : "OFF",
-                  NativeRegistry::Instance().Count(),
-                  gState.arrestCount);
+    std::snprintf(buf, sizeof(buf), "Duty:%s | N:%zu | T:%u | L:%d I:%d W:%d", gState.onDuty ? "ON" : "OFF", NativeRegistry::Instance().Count(), gState.tickCounter, gState.libFound ? 1 : 0, gState.insertHooked ? 1 : 0, gState.waitHooked ? 1 : 0);
     return env->NewStringUTF(buf);
 }
