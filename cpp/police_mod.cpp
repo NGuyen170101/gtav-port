@@ -21,7 +21,7 @@
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 static constexpr const char* kLogFilePath =
-    "/sdcard/Android/data/com.thegwchr.fuzzy/files/userdata/police_mod.log";
+    "/sdcard/Android/data/com.thegwchr.fuzzy/files/police_mod.log";
 static constexpr const char* kShvNativesPath =
     "/sdcard/Android/data/com.thegwchr.fuzzy/files/userdata/shv_natives.txt";
 

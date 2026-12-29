@@ -1,20 +1,23 @@
 package com.thegwchr.fuzzy.police;
 
 import android.app.Activity;
+import android.content.Context;
 import android.graphics.Color;
-import android.graphics.drawable.ColorDrawable;
+import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.widget.LinearLayout;
-import android.widget.PopupWindow;
 import android.widget.TextView;
+import android.widget.Toast;
 
 public final class PoliceHud {
-    private static PopupWindow popup;
+    private static View overlayRoot;
 
     public static void attach(final Activity activity) {
         if (activity == null) return;
@@ -25,14 +28,18 @@ public final class PoliceHud {
             @Override
             public void run() {
                 if (activity.isFinishing() || activity.isDestroyed()) return;
+                if (overlayRoot != null) return;
+
+                final float dp = activity.getResources().getDisplayMetrics().density;
+                final WindowManager wm = (WindowManager) activity.getSystemService(Context.WINDOW_SERVICE);
+                if (wm == null) return;
+
+                boolean canOverlay = Settings.canDrawOverlays(activity);
                 View decor = activity.getWindow() != null ? activity.getWindow().getDecorView() : null;
-                if (decor == null || decor.getWindowToken() == null) {
+                if (!canOverlay && (decor == null || decor.getWindowToken() == null)) {
                     handler.postDelayed(this, 1000);
                     return;
                 }
-                if (popup != null && popup.isShowing()) return;
-
-                final float dp = activity.getResources().getDisplayMetrics().density;
 
                 LinearLayout root = new LinearLayout(activity);
                 root.setOrientation(LinearLayout.VERTICAL);
@@ -100,18 +107,34 @@ public final class PoliceHud {
                 panelLp.topMargin = (int) (6 * dp);
                 root.addView(panel, panelLp);
 
-                popup = new PopupWindow(
-                    root,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    false
+                int type = canOverlay
+                    ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                    : WindowManager.LayoutParams.TYPE_APPLICATION_PANEL;
+
+                WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    type,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                    PixelFormat.TRANSLUCENT
                 );
-                popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-                popup.setOutsideTouchable(false);
-                popup.setTouchable(true);
-                popup.showAtLocation(decor, Gravity.TOP | Gravity.END, (int) (14 * dp), (int) (14 * dp));
+                lp.gravity = Gravity.TOP | Gravity.END;
+                lp.x = (int) (14 * dp);
+                lp.y = (int) (14 * dp);
+                if (!canOverlay && decor != null) {
+                    lp.token = decor.getWindowToken();
+                }
+
+                try {
+                    wm.addView(root, lp);
+                    overlayRoot = root;
+                } catch (Throwable t) {
+                    Toast.makeText(activity, "Hay bat quyen Hien thi tren ung dung khac cho GTA V!", Toast.LENGTH_LONG).show();
+                }
             }
-        }, 1500);
+        }, 2000);
     }
 
     private static void addBtn(Activity act, LinearLayout parent, float dp,
