@@ -2,9 +2,11 @@ package com.thegwchr.fuzzy.police;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
@@ -12,18 +14,47 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
+import java.io.File;
+import java.io.FileWriter;
 
 public final class PoliceHud {
     private static View overlayRoot;
 
+    private static void log(Context ctx, String msg) {
+        try {
+            File dir = ctx.getExternalFilesDir(null);
+            if (dir != null) {
+                File f = new File(dir, "lspd_debug.txt");
+                FileWriter fw = new FileWriter(f, true);
+                fw.write(System.currentTimeMillis() + ": " + msg + "\n");
+                fw.close();
+            }
+        } catch (Throwable ignored) {}
+    }
+
     public static void attach(final Activity activity) {
         if (activity == null) return;
-        PoliceBridge.ensureLoaded();
-
         final Context appCtx = activity.getApplicationContext();
+        log(appCtx, "attach() called");
+
+        PoliceBridge.ensureLoaded();
+        log(appCtx, "bridge status=" + PoliceBridge.status());
+
+        if (!Settings.canDrawOverlays(appCtx)) {
+            log(appCtx, "canDrawOverlays=false -> opening settings");
+            try {
+                Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + appCtx.getPackageName()));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                appCtx.startActivity(i);
+            } catch (Throwable t) {
+                log(appCtx, "open settings err=" + t);
+            }
+        }
+
         final Handler handler = new Handler(Looper.getMainLooper());
         handler.postDelayed(new Runnable() {
             @Override
@@ -32,25 +63,24 @@ public final class PoliceHud {
                 overlayRoot = null;
 
                 boolean canOverlay = Settings.canDrawOverlays(appCtx);
-                String st = PoliceBridge.status();
-                Toast.makeText(appCtx, "LSPD: " + st + " | overlay=" + canOverlay, Toast.LENGTH_LONG).show();
+                log(appCtx, "delayed run canOverlay=" + canOverlay);
+                if (!canOverlay) {
+                    handler.postDelayed(this, 2000);
+                    return;
+                }
 
-                final WindowManager wm = (WindowManager) (canOverlay
-                    ? appCtx.getSystemService(Context.WINDOW_SERVICE)
-                    : activity.getSystemService(Context.WINDOW_SERVICE));
-                if (wm == null) return;
-
-                View decor = activity.getWindow() != null ? activity.getWindow().getDecorView() : null;
-                if (!canOverlay && (decor == null || decor.getWindowToken() == null)) {
-                    handler.postDelayed(this, 1000);
+                final WindowManager wm = (WindowManager) appCtx.getSystemService(Context.WINDOW_SERVICE);
+                if (wm == null) {
+                    log(appCtx, "wm is null");
                     return;
                 }
 
                 final float dp = appCtx.getResources().getDisplayMetrics().density;
 
-                LinearLayout root = new LinearLayout(appCtx);
-                root.setOrientation(LinearLayout.VERTICAL);
-                root.setGravity(Gravity.CENTER_HORIZONTAL);
+                FrameLayout root = new FrameLayout(appCtx);
+                LinearLayout box = new LinearLayout(appCtx);
+                box.setOrientation(LinearLayout.VERTICAL);
+                box.setGravity(Gravity.CENTER_HORIZONTAL);
 
                 final LinearLayout panel = new LinearLayout(appCtx);
                 panel.setOrientation(LinearLayout.VERTICAL);
@@ -59,16 +89,16 @@ public final class PoliceHud {
                 panel.setPadding(pad, pad, pad, pad);
 
                 GradientDrawable panelBg = new GradientDrawable();
-                panelBg.setColor(0xE60D1B2A);
+                panelBg.setColor(0xEE0D1B2A);
                 panelBg.setCornerRadius(12 * dp);
-                panelBg.setStroke((int) (1 * dp), 0xFF3B82F6);
+                panelBg.setStroke((int) (1.5f * dp), 0xFF3B82F6);
                 panel.setBackground(panelBg);
 
                 final TextView statusView = new TextView(appCtx);
                 statusView.setTextColor(0xFF93C5FD);
                 statusView.setTextSize(10f);
                 statusView.setPadding(pad, 2, pad, pad);
-                statusView.setText(st);
+                statusView.setText(PoliceBridge.status());
                 panel.addView(statusView);
 
                 addBtn(appCtx, panel, dp, "Vao / Ra Ca Truc", 0xFF1D4ED8, PoliceBridge.CMD_TOGGLE_DUTY, statusView);
@@ -106,43 +136,38 @@ public final class PoliceHud {
                     }
                 });
 
-                root.addView(toggle);
+                box.addView(toggle);
                 LinearLayout.LayoutParams panelLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 );
                 panelLp.topMargin = (int) (6 * dp);
-                root.addView(panel, panelLp);
-
-                int type = canOverlay
-                    ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                    : WindowManager.LayoutParams.TYPE_APPLICATION_PANEL;
+                box.addView(panel, panelLp);
+                root.addView(box);
 
                 WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
                     WindowManager.LayoutParams.WRAP_CONTENT,
                     WindowManager.LayoutParams.WRAP_CONTENT,
-                    type,
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                     PixelFormat.TRANSLUCENT
                 );
-                lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-                lp.x = (int) (105 * dp);
+                lp.gravity = Gravity.TOP | Gravity.START;
+                lp.x = (int) (160 * dp);
                 lp.y = (int) (14 * dp);
                 lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-                if (!canOverlay && decor != null) {
-                    lp.token = decor.getWindowToken();
-                }
 
                 try {
                     wm.addView(root, lp);
                     overlayRoot = root;
+                    log(appCtx, "wm.addView OK!");
                 } catch (Throwable t) {
-                    Toast.makeText(appCtx, "LSPD ERR: " + t.getClass().getSimpleName() + ": " + t.getMessage(), Toast.LENGTH_LONG).show();
+                    log(appCtx, "wm.addView ERR: " + t);
                 }
             }
-        }, 2500);
+        }, 2000);
     }
 
     private static void addBtn(Context ctx, LinearLayout parent, float dp,
