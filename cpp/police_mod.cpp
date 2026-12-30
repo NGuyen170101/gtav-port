@@ -46,7 +46,14 @@ enum PoliceCmd : int {
     CMD_ROADBLOCK        = 20,
     CMD_EMS_TOW          = 21,
     CMD_FIX_CAR          = 22,
-    CMD_CLEAN_SCENE      = 23
+    CMD_CLEAN_SCENE      = 23,
+    CMD_SET_DUTY_LSPD_M  = 24,
+    CMD_SET_DUTY_LSPD_F  = 25,
+    CMD_SET_DUTY_SHER_M  = 26,
+    CMD_SET_DUTY_SHER_F  = 27,
+    CMD_SET_DUTY_HWAY    = 28,
+    CMD_SET_DUTY_SWAT    = 29,
+    CMD_OFF_DUTY         = 30
 };
 
 static const char* kPatrolCars[] = { "police3", "policeb", "fbi", "riot", "sheriff2" };
@@ -285,6 +292,49 @@ static void HandleCommand(int cmd) {
     int ped = N::PLAYER_PED_ID();
 
     switch (cmd) {
+        case CMD_SET_DUTY_LSPD_M:
+        case CMD_SET_DUTY_LSPD_F:
+        case CMD_SET_DUTY_SHER_M:
+        case CMD_SET_DUTY_SHER_F:
+        case CMD_SET_DUTY_HWAY:
+        case CMD_SET_DUTY_SWAT: {
+            const char* models[] = {
+                "s_m_y_cop_01", "s_f_y_cop_01",
+                "s_m_y_sheriff_01", "s_f_y_sheriff_01",
+                "s_m_y_hwaycop_01", "s_m_y_swat_01"
+            };
+            const char* names[] = {
+                "LSPD Nam", "LSPD Nu", "Canh truong Nam", "Canh truong Nu", "Cao toc", "SWAT"
+            };
+            int idx = cmd - CMD_SET_DUTY_LSPD_M;
+            bool wasOff = !gState.onDuty;
+            gState.onDuty = true;
+            gState.pendingDutyModel = Joaat(models[idx]);
+            N::REQUEST_MODEL(gState.pendingDutyModel);
+            if (wasOff) {
+                gState.pendingCarModel = Joaat(kPatrolCars[gState.carIdx]);
+                N::REQUEST_MODEL(gState.pendingCarModel);
+                gState.nextAutoCalloutSec = NowSec() + 60.0;
+            }
+            N::SET_MAX_WANTED_LEVEL(0);
+            N::CLEAR_PLAYER_WANTED_LEVEL(player);
+            N::SET_POLICE_IGNORE_PLAYER(player, 1);
+            char msg[128];
+            std::snprintf(msg, sizeof(msg), "10-8 Vao ca truc: %s", names[idx]);
+            SetMsg(msg, "~b~[LSPD 10-8]~s~ Da vao ca truc & trang bi!");
+            break;
+        }
+        case CMD_OFF_DUTY: {
+            gState.onDuty = false;
+            CleanupCallout(false);
+            CleanupSupportUnits();
+            if (gState.k9Blip != 0) { N::REMOVE_BLIP(&gState.k9Blip); gState.k9Blip = 0; }
+            ReleaseEntity(gState.k9Ped);
+            N::SET_MAX_WANTED_LEVEL(5);
+            N::SET_POLICE_IGNORE_PLAYER(player, 0);
+            SetMsg("10-7 Da ket thuc ca truc.", "~y~[LSPD 10-7]~s~ Da nghi ca truc.");
+            break;
+        }
         case CMD_TOGGLE_DUTY: {
             gState.onDuty = !gState.onDuty;
             if (gState.onDuty) {

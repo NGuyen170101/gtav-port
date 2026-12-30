@@ -24,6 +24,13 @@ public final class PoliceBridge {
     public static final int CMD_EMS_TOW          = 21;
     public static final int CMD_FIX_CAR          = 22;
     public static final int CMD_CLEAN_SCENE      = 23;
+    public static final int CMD_SET_DUTY_LSPD_M  = 24;
+    public static final int CMD_SET_DUTY_LSPD_F  = 25;
+    public static final int CMD_SET_DUTY_SHER_M  = 26;
+    public static final int CMD_SET_DUTY_SHER_F  = 27;
+    public static final int CMD_SET_DUTY_HWAY    = 28;
+    public static final int CMD_SET_DUTY_SWAT    = 29;
+    public static final int CMD_OFF_DUTY         = 30;
 
     private static volatile boolean loaded = false;
     private static volatile String loadErr = null;
@@ -49,8 +56,8 @@ public final class PoliceBridge {
 
     public static String status() {
         ensureLoaded();
-        if (!loaded) return "ERR: " + (loadErr != null ? loadErr : "not loaded");
-        try { return nativeGetStatus(); } catch (Throwable t) { return "ERR: " + t.getMessage(); }
+        if (!loaded) return "[Cadet] Duty:OFF | Auto:OFF | Bat:0 | Phat:0\nERR: " + loadErr;
+        try { return nativeGetStatus(); } catch (Throwable t) { return "[Cadet] Duty:OFF\nERR: " + t.getMessage(); }
     }
 
     public static native void nativeCommand(int cmd);
