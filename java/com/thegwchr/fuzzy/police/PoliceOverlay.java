@@ -32,6 +32,13 @@ public final class PoliceOverlay {
     private static WindowManager.LayoutParams badgeLp;
     private static TextView badgeCodeTv;
 
+    // Top-center Vietnamese Alert Banner (3.5s auto-dismiss, tap to accept callout)
+    private static TextView alertBanner;
+    private static WindowManager.LayoutParams alertLp;
+    private static String lastBannerRaw = "";
+    private static long lastBannerMs = 0L;
+    private static boolean alertIsCallout = false;
+
     // Compact Mini D-Pad (replaces bulky 15-button panel)
     private static LinearLayout miniPad;
     private static WindowManager.LayoutParams miniPadLp;
@@ -49,11 +56,23 @@ public final class PoliceOverlay {
 
     private static long lastBadgeTapMs = 0L;
     private static Runnable pendingSingleTap;
+
     private static final Runnable FADE_TASK = new Runnable() {
         @Override public void run() {
             if (!attached || miniPadOpen) return;
             if (badgeRoot != null) badgeRoot.animate().alpha(0.38f).setDuration(300).start();
             if (smartBar != null && !smartHidden) smartBar.animate().alpha(0.38f).setDuration(300).start();
+        }
+    };
+
+    private static final Runnable HIDE_BANNER_TASK = new Runnable() {
+        @Override public void run() {
+            if (alertBanner == null) return;
+            alertBanner.animate().alpha(0f).setDuration(260).withEndAction(new Runnable() {
+                @Override public void run() {
+                    if (alertBanner != null) alertBanner.setVisibility(View.GONE);
+                }
+            }).start();
         }
     };
 
@@ -118,7 +137,7 @@ public final class PoliceOverlay {
                     if (wm == null) { lastError = "WindowManager null"; return; }
                     SharedPreferences sp = prefs();
 
-                    // 1) Smart LSPD Badge (tap: menu, double-tap: backup, long-press: toggle bar, drag: move)
+                    // 1) Smart LSPD Badge
                     badgeRoot = new LinearLayout(ctx);
                     badgeRoot.setOrientation(LinearLayout.VERTICAL);
                     badgeRoot.setGravity(Gravity.CENTER);
@@ -154,7 +173,42 @@ public final class PoliceOverlay {
                     setupBadgeTouch(ctx);
                     wm.addView(badgeRoot, applySrcWindow(badgeLp));
 
-                    // 2) Ultra-Slim Draggable Smart Bar
+                    // 2) Top-Center Vietnamese Alert Banner (below camera/pause buttons)
+                    alertBanner = new TextView(ctx);
+                    alertBanner.setTextColor(Color.WHITE);
+                    alertBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+                    alertBanner.setTypeface(Typeface.DEFAULT_BOLD);
+                    alertBanner.setSingleLine(true);
+                    alertBanner.setMaxLines(1);
+                    alertBanner.setIncludeFontPadding(false);
+                    alertBanner.setGravity(Gravity.CENTER);
+                    alertBanner.setPadding(dp(ctx, 12), dp(ctx, 5), dp(ctx, 12), dp(ctx, 5));
+                    alertBanner.setVisibility(View.GONE);
+                    alertBanner.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            haptic(v, alertIsCallout);
+                            if (alertIsCallout) {
+                                PoliceBridge.send(PoliceBridge.CMD_DISPATCH);
+                                alertIsCallout = false;
+                            }
+                            MAIN.removeCallbacks(HIDE_BANNER_TASK);
+                            HIDE_BANNER_TASK.run();
+                        }
+                    });
+
+                    alertLp = new WindowManager.LayoutParams(
+                        WindowManager.LayoutParams.WRAP_CONTENT,
+                        WindowManager.LayoutParams.WRAP_CONTENT,
+                        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                        PixelFormat.TRANSLUCENT
+                    );
+                    alertLp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+                    alertLp.x = 0;
+                    alertLp.y = dp(ctx, 48);
+                    wm.addView(alertBanner, applySrcWindow(alertLp));
+
+                    // 3) Ultra-Slim Draggable Smart Bar
                     smartBar = new LinearLayout(ctx);
                     smartBar.setOrientation(LinearLayout.HORIZONTAL);
                     smartBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -189,7 +243,7 @@ public final class PoliceOverlay {
                     smartLp.y = sp != null ? sp.getInt("smart_y", dp(ctx, 20)) : dp(ctx, 20);
                     wm.addView(smartBar, applySrcWindow(smartLp));
 
-                    // 3) Compact Transparent Mini D-Pad (auto-appears on menu open)
+                    // 4) Compact Transparent Mini D-Pad
                     miniPad = new LinearLayout(ctx);
                     miniPad.setOrientation(LinearLayout.VERTICAL);
                     miniPad.setPadding(dp(ctx, 6), dp(ctx, 5), dp(ctx, 6), dp(ctx, 6));
@@ -262,6 +316,91 @@ public final class PoliceOverlay {
         });
     }
 
+    private static void maybeShowAlertBanner(String rawHint) {
+        if (alertBanner == null || appCtx == null || rawHint == null || rawHint.length() < 4) return;
+        String clean = rawHint.replaceAll("~[a-zA-Z]~", "").trim();
+        if (clean.length() < 4) return;
+        String low = clean.toLowerCase();
+
+        // Ignore routine static station / control prompts
+        if (low.contains("tu do") || low.contains("bai xe") || low.contains("duty") ||
+            low.contains("garage") || low.contains("len/xuong") || low.contains("d-pad")) return;
+
+        long now = SystemClock.uptimeMillis();
+        if (clean.equals(lastBannerRaw) && (now - lastBannerMs < 4000L)) return;
+
+        boolean isCall = low.contains("vu viec:") || low.contains("call:") || low.contains("tin bao:");
+        boolean isDanger = low.contains("khan cap") || low.contains("mat cap") || low.contains("stolen") ||
+                           low.contains("truy na") || low.contains("wanted") || low.contains("bo chay") ||
+                           low.contains("no sung") || low.contains("bao dong") || low.contains("bi ban") ||
+                           low.contains("bi thuong") || low.contains("duong tinh");
+        boolean isWarn = low.contains("alpr") || low.contains("het han") || low.contains("expired") ||
+                         low.contains("dinh chi") || low.contains("thu hoi") || low.contains("khong bang") ||
+                         low.contains("canh bao");
+        boolean isGood = low.contains("thanh cong") || low.contains("dau hang") || low.contains("da bat") ||
+                         low.contains("cuu song");
+
+        if (!isCall && !isDanger && !isWarn && !isGood) return;
+
+        lastBannerRaw = clean;
+        lastBannerMs = now;
+        alertIsCallout = isCall;
+
+        String display = beautifyVietnamese(clean);
+        if (display.length() > 54) display = display.substring(0, 53) + "…";
+        if (isCall) display = "📻 " + display + " (Chạm để nhận)";
+        else if (isDanger) display = "🚨 " + display;
+        else if (isWarn) display = "⚠️ " + display;
+        else display = "✅ " + display;
+
+        int bg = isDanger ? 0xD8991B1B : (isWarn ? 0xD8B45309 : (isGood ? 0xD8166534 : 0xD81E3A8A));
+        int st = isDanger ? 0xFFEF4444 : (isWarn ? 0xFFF59E0B : (isGood ? 0xFF4ADE80 : 0xFF60A5FA));
+
+        alertBanner.setText(display);
+        alertBanner.setBackground(pill(bg, st, 0.9f, 14, appCtx));
+        alertBanner.animate().cancel();
+        alertBanner.setAlpha(0f);
+        alertBanner.setVisibility(View.VISIBLE);
+        try { wm.updateViewLayout(alertBanner, alertLp); } catch (Throwable ignored) {}
+        alertBanner.animate().alpha(1f).setDuration(180).start();
+        if (isCall || isDanger) haptic(alertBanner, true);
+
+        MAIN.removeCallbacks(HIDE_BANNER_TASK);
+        MAIN.postDelayed(HIDE_BANNER_TASK, isCall ? 4500 : 3400);
+    }
+
+    private static String beautifyVietnamese(String s) {
+        String r = s;
+        r = r.replace("CANH BAO ALPR:", "ALPR:");
+        r = r.replace("Vu viec:", "Vụ việc:");
+        r = r.replace("Tin bao:", "Tin báo:");
+        r = r.replace("KHAN CAP:", "KHẨN CẤP:");
+        r = r.replace("Cuop xe", "Cướp xe");
+        r = r.replace("Cuop ngan hang", "Cướp ngân hàng");
+        r = r.replace("Cuop tiem trang suc", "Cướp tiệm trang sức");
+        r = r.replace("Bat coc con tin", "Bắt cóc con tin");
+        r = r.replace("Bat coc", "Bắt cóc");
+        r = r.replace("Giao dich ma tuy", "Giao dịch ma túy");
+        r = r.replace("Bang dang dau sung", "Băng đảng đấu súng");
+        r = r.replace("Dot nhap nha dan", "Đột nhập nhà dân");
+        r = r.replace("Chay nha dan", "Cháy nhà dân");
+        r = r.replace("Vuot nguc", "Vượt ngục");
+        r = r.replace("MAT CAP", "MẤT CẮP");
+        r = r.replace("Xe bi bao mat cap", "Xe bị báo mất cắp");
+        r = r.replace("TRUY NA", "TRUY NÃ");
+        r = r.replace("Bang lai het han", "Bằng lái hết hạn");
+        r = r.replace("Dang kiem het han", "Đăng kiểm hết hạn");
+        r = r.replace("Bao hiem het han", "Bảo hiểm hết hạn");
+        r = r.replace("bi dinh chi", "bị đình chỉ");
+        r = r.replace("bi thu hoi", "bị thu hồi");
+        r = r.replace("khong co bang lai", "không có bằng lái");
+        r = r.replace("bo chay", "bỏ chạy");
+        r = r.replace("no sung", "nổ súng");
+        r = r.replace("dau hang", "đầu hàng");
+        r = r.replace("DUONG TINH", "DƯƠNG TÍNH");
+        return r;
+    }
+
     private static void setupBadgeTouch(final Context ctx) {
         final int slopSq = ViewConfiguration.get(ctx).getScaledTouchSlop() * ViewConfiguration.get(ctx).getScaledTouchSlop();
         badgeRoot.setOnTouchListener(new View.OnTouchListener() {
@@ -311,7 +450,6 @@ public final class PoliceOverlay {
                     if (longFired) { scheduleFade(); return true; }
                     long now = SystemClock.uptimeMillis();
                     if (now - lastBadgeTapMs < 270) {
-                        // Double-tap: Quick Backup Menu
                         if (pendingSingleTap != null) MAIN.removeCallbacks(pendingSingleTap);
                         lastBadgeTapMs = 0L;
                         haptic(v, true);
@@ -448,6 +586,11 @@ public final class PoliceOverlay {
         } else if ("CALLOUT".equals(mode)) {
             addSmartChip(appCtx, "✓ Nhận Vụ", 0xDD16A34A, PoliceBridge.CMD_DISPATCH, 0, false);
             addSmartChip(appCtx, "✕ Bỏ Qua", 0xDDDC2626, PoliceBridge.CMD_BACK, 0, false);
+            addSmartChip(appCtx, "Chi Viện", 0xDD7C3AED, PoliceBridge.CMD_BACKUP_MENU, 0, true);
+        } else if ("STOP_WINDOW".equals(mode)) {
+            addSmartChip(appCtx, "Giấy Tờ / Phạt", 0xDDD97706, PoliceBridge.CMD_SIREN, 0, true);
+            addSmartChip(appCtx, "Tương Tác / Bắt", 0xDD0369A1, PoliceBridge.CMD_INTERACT, 0, true);
+            addSmartChip(appCtx, "Chi Viện", 0xDD7C3AED, PoliceBridge.CMD_BACKUP_MENU, 0, true);
         } else if ("ON_CAR".equals(mode)) {
             addSmartChip(appCtx, "Dừng Xe", 0xDDB91C1C, PoliceBridge.CMD_PULLOVER, 0, false);
             addSmartChip(appCtx, "Đèn · Còi", 0xDDD97706, PoliceBridge.CMD_SIREN, PoliceBridge.CMD_DISPATCH, false);
@@ -502,7 +645,7 @@ public final class PoliceOverlay {
                     @Override public void run() {
                         haptic(b, false);
                         PoliceBridge.send(cmd);
-                        MAIN.postDelayed(this, 150);
+                        MAIN.postDelayed(this, 165);
                     }
                 };
                 @Override public boolean onTouch(View v, MotionEvent e) {
@@ -511,7 +654,7 @@ public final class PoliceOverlay {
                         wakeUi();
                         haptic(v, false);
                         PoliceBridge.send(cmd);
-                        MAIN.postDelayed(rep, 320);
+                        MAIN.postDelayed(rep, 330);
                         return true;
                     } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
                         MAIN.removeCallbacks(rep);
@@ -599,11 +742,14 @@ public final class PoliceOverlay {
             miniStatusTv.setText(on ? "10-8 · D-PAD" : "10-7 · D-PAD");
         }
 
+        maybeShowAlertBanner(hint);
+
         String mode;
         String hLow = hint.toLowerCase();
         if (hLow.contains("tu do") || hLow.contains("duty")) mode = "LOCKER";
         else if (hLow.contains("bai xe") || hLow.contains("garage")) mode = "GARAGE";
-        else if (hLow.contains("callout") || hLow.contains("accept") || hLow.contains("nhiem vu") || hLow.contains("vu viec")) mode = "CALLOUT";
+        else if (hLow.contains("callout") || hLow.contains("accept") || hLow.contains("nhiem vu") || hLow.contains("vu viec:")) mode = "CALLOUT";
+        else if (on && !inVeh && (hLow.contains("window") || hLow.contains("traffic stop") || hLow.contains("dung xe") || hLow.contains("tai xe"))) mode = "STOP_WINDOW";
         else if (on && inVeh) mode = "ON_CAR";
         else if (on) mode = "ON_FOOT";
         else mode = "OFF_FOOT";
@@ -615,9 +761,9 @@ public final class PoliceOverlay {
             @Override public void run() {
                 if (!attached) return;
                 refreshStatusNow();
-                MAIN.postDelayed(this, 750);
+                MAIN.postDelayed(this, 500);
             }
-        }, 750);
+        }, 500);
     }
 
     public static void detach() {
@@ -626,9 +772,11 @@ public final class PoliceOverlay {
                 attached = false;
                 MAIN.removeCallbacksAndMessages(null);
                 try { if (wm != null && badgeRoot != null) wm.removeView(badgeRoot); } catch (Throwable ignored) {}
+                try { if (wm != null && alertBanner != null) wm.removeView(alertBanner); } catch (Throwable ignored) {}
                 try { if (wm != null && smartBar != null) wm.removeView(smartBar); } catch (Throwable ignored) {}
                 try { if (wm != null && miniPad != null) wm.removeView(miniPad); } catch (Throwable ignored) {}
                 badgeRoot = null;
+                alertBanner = null;
                 smartBar = null;
                 miniPad = null;
             }
