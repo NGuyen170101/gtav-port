@@ -53,7 +53,10 @@ enum PoliceCmd : int {
     CMD_SET_DUTY_SHER_F  = 27,
     CMD_SET_DUTY_HWAY    = 28,
     CMD_SET_DUTY_SWAT    = 29,
-    CMD_OFF_DUTY         = 30
+    CMD_OFF_DUTY         = 30,
+    CMD_STEP_OUT         = 31,
+    CMD_KNEEL_SURRENDER  = 32,
+    CMD_CODE2_SIREN      = 33
 };
 
 static const char* kPatrolCars[] = { "police3", "policeb", "fbi", "riot", "sheriff2" };
@@ -132,6 +135,9 @@ struct PoliceState {
 
     bool isTrafficStop = false;
     bool suspectCuffed = false;
+    bool code2Silent = false;
+    int  suspectBac = 0;
+    int  suspectNameIdx = 0;
     bool suspectInPatrolCar = false;
     int  suspectRecord = 0;
 
@@ -335,6 +341,56 @@ static void HandleCommand(int cmd) {
             SetMsg("10-7 Da ket thuc ca truc.", "~y~[LSPD 10-7]~s~ Da nghi ca truc.");
             break;
         }
+        case CMD_STEP_OUT: {
+            if (!gState.onDuty || gState.suspectPed == 0 || !N::DOES_ENTITY_EXIST(gState.suspectPed)) {
+                SetMsg("Chua co tai xe nao de yeu cau xuong xe."); break;
+            }
+            if (gState.suspectVeh != 0 && N::DOES_ENTITY_EXIST(gState.suspectVeh)) {
+                N::TASK_LEAVE_VEHICLE(gState.suspectPed, gState.suspectVeh, 0);
+            }
+            if (gState.suspectRecord >= 2 && (std::rand() % 3 == 0)) {
+                N::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(gState.suspectPed, 0);
+                if (gState.suspectRecord == 3) {
+                    N::GIVE_WEAPON_TO_PED(gState.suspectPed, Joaat("WEAPON_PISTOL"), 40, 0, 1);
+                    N::TASK_COMBAT_PED(gState.suspectPed, ped);
+                    N::PLAY_SOUND_FRONTEND("5_SEC_WARNING", "HUD_MINI_GAME_SOUNDSET");
+                    SetMsg("CANH BAO 10-32! Doi tuong RUT SUNG chong tra!", "~r~[10-32 KHAN CAP]~s~ Doi tuong rut sung chong tra!");
+                } else {
+                    N::TASK_SMART_FLEE_PED(gState.suspectPed, ped, 250.0f);
+                    SetMsg("10-80! Doi tuong bo chay bo! Dung Taser hoac K9!", "~r~[10-80]~s~ Nghi pham bo chay bo!");
+                }
+            } else {
+                SetMsg("Tai xe da buoc ra khoi xe. Co the KHAM NGUOI hoac CONG TAY.", "~b~[10-11]~s~ Tai xe da buoc ra le duong.");
+            }
+            break;
+        }
+        case CMD_KNEEL_SURRENDER: {
+            if (!gState.onDuty || gState.suspectPed == 0 || !N::DOES_ENTITY_EXIST(gState.suspectPed)) {
+                SetMsg("Chua co nghi pham de yeu cau quy goi."); break;
+            }
+            N::REQUEST_ANIM_DICT("random@arrests");
+            N::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(gState.suspectPed, 1);
+            N::REMOVE_ALL_PED_WEAPONS(gState.suspectPed);
+            N::CLEAR_PED_TASKS_IMMEDIATELY(gState.suspectPed);
+            if (N::HAS_ANIM_DICT_LOADED("random@arrests")) {
+                N::TASK_PLAY_ANIM(gState.suspectPed, "random@arrests", "kneeling_arrest_idle", 4.0f, -4.0f, -1, 1, 0.0f);
+            } else {
+                N::TASK_HANDS_UP(gState.suspectPed, 60000, ped);
+            }
+            SetMsg("Nghi pham da quy goi dau hang! Lai gan bam CONG TAY.", "~g~[10-15]~s~ Nghi pham da quy goi chap tay sau gay!");
+            break;
+        }
+        case CMD_CODE2_SIREN: {
+            int cv = N::GET_VEHICLE_PED_IS_IN(ped, 0);
+            if (cv == 0) cv = gState.patrolCar;
+            if (cv == 0 || !N::DOES_ENTITY_EXIST(cv)) { SetMsg("Ban can o gan hoac trong xe tuan tra."); break; }
+            gState.code2Silent = !gState.code2Silent;
+            N::SET_VEHICLE_SIREN(cv, 1);
+            N::SET_VEHICLE_HAS_MUTED_SIRENS(cv, gState.code2Silent ? 1 : 0);
+            SetMsg(gState.code2Silent ? "CODE 2: Den chop im lang (tat coi hu)" : "CODE 3: Bat day du Den + Coi hu khan cap",
+                   gState.code2Silent ? "~b~[CODE 2]~s~ Den chop im lang." : "~r~[CODE 3]~s~ Bat den + coi hu khan cap!");
+            break;
+        }
         case CMD_TOGGLE_DUTY: {
             gState.onDuty = !gState.onDuty;
             if (gState.onDuty) {
@@ -409,6 +465,10 @@ static void HandleCommand(int cmd) {
             if (targetVeh != 0) {
                 N::SET_VEHICLE_FORWARD_SPEED(targetVeh, 0.0f);
                 N::SET_VEHICLE_ENGINE_ON(targetVeh, 0, 1, 1);
+                N::SET_VEHICLE_INDICATOR_LIGHTS(targetVeh, 0, 1);
+                N::SET_VEHICLE_INDICATOR_LIGHTS(targetVeh, 1, 1);
+                gState.suspectNameIdx = std::rand() % 8;
+                gState.suspectBac = (gState.suspectRecord == 1 || gState.calloutType == 3) ? (9 + std::rand() % 11) : 0;
                 if (gState.suspectPed != 0 && N::DOES_ENTITY_EXIST(gState.suspectPed)) {
                     N::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(gState.suspectPed, 1);
                     N::CLEAR_PED_TASKS_IMMEDIATELY(gState.suspectPed);
@@ -432,8 +492,16 @@ static void HandleCommand(int cmd) {
                 SetMsg("Chua co doi tuong nao de kiem tra ID."); break;
             }
             int r = gState.isTrafficStop ? gState.suspectRecord : 2;
-            if (r == 0) SetMsg("MDT: Giay to HOP LE -> Bam TICKET/END de tha.", "~g~[MDT]~s~ Giay to hop le, khong tang vat.");
-            else if (r == 1) SetMsg("MDT: Bang lai HET HAN -> Bam TICKET/END de phat +$300.", "~y~[MDT]~s~ Bang lai HET HAN! Lap bien ban phat.");
+            const char* citizens[] = {"Carlos Ramirez","Emily Brooks","Marcus Vance","David Tran","Sofia Reyes","Trevor Brooks","Jason Cole","Hannah Ortiz"};
+            const char* cname = citizens[gState.suspectNameIdx % 8];
+            char ibuf[180];
+            if (r == 0) {
+                std::snprintf(ibuf, sizeof(ibuf), "MDT %s | Bang lai: HOP LE | Con: 0.00%% | Sach se", cname);
+                SetMsg(ibuf, "~g~[MDT]~s~ Giay to hop le, nong do con 0.00%, khong tang vat.");
+            } else if (r == 1) {
+                std::snprintf(ibuf, sizeof(ibuf), "MDT %s | Bang lai HET HAN | Con: 0.%02d%% -> Phat hoac Bat!", cname, gState.suspectBac);
+                SetMsg(ibuf, "~y~[MDT]~s~ Vi pham bang lai / nong do con!");
+            }
             else if (r == 2) {
                 N::PLAY_SOUND_FRONTEND("5_SEC_WARNING", "HUD_MINI_GAME_SOUNDSET");
                 SetMsg("MDT: DANG BI TRUY NA -> Bam ARREST ngay!", "~r~[MDT]~s~ Doi tuong DANG BI TRUY NA!");
@@ -461,7 +529,11 @@ static void HandleCommand(int cmd) {
             N::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(gState.suspectPed, 1);
             N::REMOVE_ALL_PED_WEAPONS(gState.suspectPed);
             N::CLEAR_PED_TASKS_IMMEDIATELY(gState.suspectPed);
+            N::REQUEST_ANIM_DICT("mp_arresting");
             N::SET_ENABLE_HANDCUFFS(gState.suspectPed, 1);
+            if (N::HAS_ANIM_DICT_LOADED("mp_arresting")) {
+                N::TASK_PLAY_ANIM(gState.suspectPed, "mp_arresting", "idle", 4.0f, -4.0f, -1, 49, 0.0f);
+            }
             N::TASK_FOLLOW_TO_OFFSET_OF_ENTITY(gState.suspectPed, ped, 0.0f, -1.6f, 0.0f, 1.5f, -1, 1.5f, 1);
             gState.suspectCuffed = true;
             SetMsg("Da cong tay! Nghi pham dang di theo -> Bam ESCORT hoac TRANSPORT.",
@@ -497,7 +569,9 @@ static void HandleCommand(int cmd) {
                 SetMsg("Hay cong tay (ARREST) truoc khi goi xe ap giai."); break;
             }
             gState.waitingTransport = true;
-            gState.transportFinishSec = NowSec() + 6.0;
+            gState.transportFinishSec = NowSec() + 8.0;
+            N::REQUEST_MODEL(Joaat("police"));
+            N::REQUEST_MODEL(Joaat("s_m_y_cop_01"));
             N::PLAY_SOUND_FRONTEND("5_SEC_WARNING", "HUD_MINI_GAME_SOUNDSET");
             SetMsg("Xe ap giai LSPD dang toi (6s)...", "~b~[TRANSPORT]~s~ Xe ap giai dang toi don nghi pham...");
             break;
@@ -677,6 +751,8 @@ static void OnPoliceTick() {
         gState.pendingDutyModel = 0;
         ped = N::PLAYER_PED_ID();
         N::SET_PED_AS_COP(ped, 1);
+        N::REQUEST_ANIM_DICT("mp_arresting");
+        N::REQUEST_ANIM_DICT("random@arrests");
         N::SET_PED_ARMOUR(ped, 100);
         N::GIVE_WEAPON_TO_PED(ped, Joaat("WEAPON_NIGHTSTICK"), 1, 0, 0);
         N::GIVE_WEAPON_TO_PED(ped, Joaat("WEAPON_STUNGUN"), 1, 0, 0);
