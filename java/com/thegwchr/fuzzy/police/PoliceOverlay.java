@@ -20,12 +20,21 @@ public final class PoliceOverlay {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static WindowManager wm;
     private static WindowManager.LayoutParams savedSrcLp;
+    private static Context appCtx;
+
     private static LinearLayout badgeRoot;
     private static WindowManager.LayoutParams badgeLp;
     private static TextView badgeCodeTv;
+
     private static LinearLayout panelRoot;
     private static WindowManager.LayoutParams panelLp;
     private static TextView statusTv;
+
+    // Smart Context Action Bar (bottom-center)
+    private static LinearLayout smartBar;
+    private static WindowManager.LayoutParams smartLp;
+    private static String lastSmartMode = "";
+
     private static boolean panelOpen = false;
     private static boolean attached = false;
 
@@ -60,10 +69,11 @@ public final class PoliceOverlay {
             @Override public void run() {
                 if (attached) return;
                 try {
+                    appCtx = ctx;
                     wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
                     if (wm == null) { lastError = "WindowManager null"; return; }
 
-                    // 1) Floating LSPD Badge (under V icon)
+                    // 1) Floating LSPD Badge
                     badgeRoot = new LinearLayout(ctx);
                     badgeRoot.setOrientation(LinearLayout.VERTICAL);
                     badgeRoot.setGravity(Gravity.CENTER);
@@ -71,10 +81,10 @@ public final class PoliceOverlay {
                     TextView shield = new TextView(ctx);
                     shield.setText("★");
                     shield.setTextColor(0xFFFFFFFF);
-                    shield.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+                    shield.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
                     shield.setGravity(Gravity.CENTER);
                     shield.setBackground(pill(0xDD0B172A, 0xFF38BDF8, 22, ctx));
-                    badgeRoot.addView(shield, new LinearLayout.LayoutParams(dp(ctx, 44), dp(ctx, 44)));
+                    badgeRoot.addView(shield, new LinearLayout.LayoutParams(dp(ctx, 42), dp(ctx, 42)));
 
                     badgeCodeTv = new TextView(ctx);
                     badgeCodeTv.setText("10-7");
@@ -96,19 +106,38 @@ public final class PoliceOverlay {
                         PixelFormat.TRANSLUCENT
                     );
                     badgeLp.gravity = Gravity.TOP | Gravity.START;
-                    badgeLp.x = dp(ctx, 10);
-                    badgeLp.y = dp(ctx, 64);
+                    badgeLp.x = dp(ctx, 8);
+                    badgeLp.y = dp(ctx, 62);
                     wm.addView(badgeRoot, applySrcWindow(badgeLp));
 
-                    // 2) Right-side Compact LSPDNX Touch Pad (leaves left side clear for real LSPDNX menu!)
+                    // 2) Smart Context Action Bar (bottom-center, auto-adapts to situation!)
+                    smartBar = new LinearLayout(ctx);
+                    smartBar.setOrientation(LinearLayout.HORIZONTAL);
+                    smartBar.setGravity(Gravity.CENTER);
+                    smartBar.setPadding(dp(ctx, 6), dp(ctx, 5), dp(ctx, 6), dp(ctx, 5));
+                    smartBar.setBackground(pill(0xC8071222, 0xFF3B82F6, 18, ctx));
+
+                    smartLp = new WindowManager.LayoutParams(
+                        WindowManager.LayoutParams.WRAP_CONTENT,
+                        WindowManager.LayoutParams.WRAP_CONTENT,
+                        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                        PixelFormat.TRANSLUCENT
+                    );
+                    smartLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+                    smartLp.x = 0;
+                    smartLp.y = dp(ctx, 10);
+                    wm.addView(smartBar, applySrcWindow(smartLp));
+
+                    // 3) Full Vietnamese Control Pad (right side)
                     panelRoot = new LinearLayout(ctx);
                     panelRoot.setOrientation(LinearLayout.VERTICAL);
                     panelRoot.setPadding(dp(ctx, 8), dp(ctx, 8), dp(ctx, 8), dp(ctx, 8));
-                    panelRoot.setBackground(pill(0xD9071222, 0xFF2563EB, 14, ctx));
+                    panelRoot.setBackground(pill(0xDC071222, 0xFF2563EB, 14, ctx));
                     panelRoot.setVisibility(View.GONE);
 
                     TextView title = new TextView(ctx);
-                    title.setText("LSPDNX 0.9.6 · ĐIỀU KHIỂN");
+                    title.setText("CẢNH SÁT LSPD · ĐIỀU KHIỂN");
                     title.setTextColor(0xFF60A5FA);
                     title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
                     title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -116,48 +145,46 @@ public final class PoliceOverlay {
                     panelRoot.addView(title);
 
                     statusTv = new TextView(ctx);
-                    statusTv.setText("Đang nạp LSPDNX...");
+                    statusTv.setText("Đang kết nối LSPDNX...");
                     statusTv.setTextColor(0xFFCBD5E1);
                     statusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
                     statusTv.setGravity(Gravity.CENTER);
                     statusTv.setPadding(0, dp(ctx, 2), 0, dp(ctx, 6));
                     panelRoot.addView(statusTv);
 
-                    // Top action row
                     addRow(ctx,
-                        makeBtn(ctx, "★ MENU LSPDNX", 0xFF1D4ED8, PoliceBridge.CMD_OPEN_MENU),
-                        makeBtn(ctx, "⚡ VÀO/NGHỈ CA", 0xFF0F766E, PoliceBridge.CMD_TOGGLE_DUTY)
+                        makeBtn(ctx, "★ MENU LSPD", 0xFF1D4ED8, PoliceBridge.CMD_OPEN_MENU),
+                        makeBtn(ctx, "🚔 CHI VIỆN", 0xFF7C3AED, PoliceBridge.CMD_BACKUP_MENU)
                     );
-                    // Tabs LB / RB
                     addRow(ctx,
-                        makeBtn(ctx, "◀ LB", 0xFF1E293B, PoliceBridge.CMD_LB),
+                        makeBtn(ctx, "◀ TAB TRÁI", 0xFF1E293B, PoliceBridge.CMD_LB),
                         makeBtn(ctx, "▲ LÊN", 0xFF334155, PoliceBridge.CMD_UP),
-                        makeBtn(ctx, "RB ▶", 0xFF1E293B, PoliceBridge.CMD_RB)
+                        makeBtn(ctx, "TAB PHẢI ▶", 0xFF1E293B, PoliceBridge.CMD_RB)
                     );
-                    // D-Pad middle
                     addRow(ctx,
                         makeBtn(ctx, "◀ TRÁI", 0xFF334155, PoliceBridge.CMD_LEFT),
-                        makeBtn(ctx, "✓ CHỌN (A)", 0xFF16A34A, PoliceBridge.CMD_ACCEPT),
+                        makeBtn(ctx, "✓ CHỌN", 0xFF16A34A, PoliceBridge.CMD_ACCEPT),
                         makeBtn(ctx, "PHẢI ▶", 0xFF334155, PoliceBridge.CMD_RIGHT)
                     );
-                    // D-Pad bottom
                     addRow(ctx,
-                        makeBtn(ctx, "✕ LÙI (B)", 0xFFDC2626, PoliceBridge.CMD_BACK),
+                        makeBtn(ctx, "✕ QUAY LẠI", 0xFFDC2626, PoliceBridge.CMD_BACK),
                         makeBtn(ctx, "▼ XUỐNG", 0xFF334155, PoliceBridge.CMD_DOWN),
                         makeBtn(ctx, "ẨN BẢNG", 0xFF475569, -1)
                     );
-                    // Quick Patrol Controls
                     addRow(ctx,
                         makeBtn(ctx, "🚨 DỪNG XE", 0xFFB91C1C, PoliceBridge.CMD_PULLOVER),
                         makeBtn(ctx, "✋ TƯƠNG TÁC", 0xFF0369A1, PoliceBridge.CMD_INTERACT)
                     );
                     addRow(ctx,
-                        makeBtn(ctx, "🔊 CÒI / ĐÈN", 0xFFD97706, PoliceBridge.CMD_SIREN),
-                        makeBtn(ctx, "📻 TIN BÁO", 0xFF4338CA, PoliceBridge.CMD_DISPATCH)
+                        makeBtn(ctx, "🔦 ĐÈN / MENU XE", 0xFFD97706, PoliceBridge.CMD_SIREN),
+                        makeBtn(ctx, "🔊 CÒI / TIN BÁO", 0xFF4338CA, PoliceBridge.CMD_DISPATCH)
+                    );
+                    addRow(ctx,
+                        makeBtn(ctx, "💻 MÁY TÍNH MDT", 0xFF0F766E, PoliceBridge.CMD_MDT)
                     );
 
                     panelLp = new WindowManager.LayoutParams(
-                        dp(ctx, 224),
+                        dp(ctx, 228),
                         WindowManager.LayoutParams.WRAP_CONTENT,
                         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
@@ -170,12 +197,79 @@ public final class PoliceOverlay {
 
                     attached = true;
                     lastError = null;
+                    rebuildSmartBar("OFF_FOOT");
                     startStatusLoop();
                 } catch (Throwable t) {
                     lastError = t.getClass().getSimpleName() + ": " + t.getMessage();
                 }
             }
         });
+    }
+
+    private static void addSmartChip(Context c, String label, int bg, final int cmd) {
+        TextView b = new TextView(c);
+        b.setText(label);
+        b.setTextColor(Color.WHITE);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(c, 10), dp(c, 6), dp(c, 10), dp(c, 6));
+        b.setBackground(pill(bg, 0x66FFFFFF, 14, c));
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (cmd == -2) {
+                    PoliceBridge.send(PoliceBridge.CMD_OPEN_MENU);
+                    if (!panelOpen) togglePanel();
+                } else if (cmd == -3) {
+                    PoliceBridge.send(PoliceBridge.CMD_INTERACT);
+                    if (!panelOpen) togglePanel();
+                } else if (cmd == -4) {
+                    PoliceBridge.send(PoliceBridge.CMD_BACKUP_MENU);
+                    if (!panelOpen) togglePanel();
+                } else if (cmd == -5) {
+                    PoliceBridge.send(PoliceBridge.CMD_MDT);
+                    if (!panelOpen) togglePanel();
+                } else {
+                    PoliceBridge.send(cmd);
+                }
+                refreshStatusNow();
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (smartBar.getChildCount() > 0) lp.leftMargin = dp(c, 6);
+        smartBar.addView(b, lp);
+    }
+
+    private static void rebuildSmartBar(String mode) {
+        if (smartBar == null || appCtx == null || mode.equals(lastSmartMode)) return;
+        lastSmartMode = mode;
+        smartBar.removeAllViews();
+        if ("LOCKER".equals(mode)) {
+            addSmartChip(appCtx, "✋ Mở Tủ Đồ / Đổi Ca", 0xFF16A34A, -3);
+            addSmartChip(appCtx, "★ Menu LSPD", 0xFF1D4ED8, -2);
+        } else if ("GARAGE".equals(mode)) {
+            addSmartChip(appCtx, "🚔 Mở Bãi Xe Cảnh Sát", 0xFF16A34A, -3);
+            addSmartChip(appCtx, "★ Menu LSPD", 0xFF1D4ED8, -2);
+        } else if ("CALLOUT".equals(mode)) {
+            addSmartChip(appCtx, "📻 Nhận Nhiệm Vụ", 0xFF16A34A, PoliceBridge.CMD_DISPATCH);
+            addSmartChip(appCtx, "🚔 Chi Viện", 0xFF7C3AED, -4);
+            addSmartChip(appCtx, "★ Menu", 0xFF1D4ED8, -2);
+        } else if ("ON_CAR".equals(mode)) {
+            addSmartChip(appCtx, "🚨 Dừng Xe", 0xFFB91C1C, PoliceBridge.CMD_PULLOVER);
+            addSmartChip(appCtx, "🔦 Đèn DLS", 0xFFD97706, PoliceBridge.CMD_SIREN);
+            addSmartChip(appCtx, "🔊 Đổi Còi", 0xFF4338CA, PoliceBridge.CMD_DISPATCH);
+            addSmartChip(appCtx, "💻 MDT", 0xFF0F766E, -5);
+            addSmartChip(appCtx, "🚔 Chi Viện", 0xFF7C3AED, -4);
+        } else if ("ON_FOOT".equals(mode)) {
+            addSmartChip(appCtx, "✋ Tương Tác", 0xFF0369A1, -3);
+            addSmartChip(appCtx, "📋 Menu Dừng Xe", 0xFFD97706, PoliceBridge.CMD_SIREN);
+            addSmartChip(appCtx, "🚔 Chi Viện", 0xFF7C3AED, -4);
+            addSmartChip(appCtx, "★ Menu", 0xFF1D4ED8, -2);
+        } else {
+            addSmartChip(appCtx, "✋ Tương Tác (Đồn)", 0xFF0369A1, -3);
+            addSmartChip(appCtx, "★ Mở Menu LSPD", 0xFF1D4ED8, -2);
+        }
     }
 
     private static void addRow(Context c, View... views) {
@@ -185,7 +279,7 @@ public final class PoliceOverlay {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rlp.bottomMargin = dp(c, 4);
         for (int i = 0; i < views.length; i++) {
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(c, 34), 1f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(c, 32), 1f);
             if (i > 0) lp.leftMargin = dp(c, 4);
             row.addView(views[i], lp);
         }
@@ -196,7 +290,7 @@ public final class PoliceOverlay {
         TextView b = new TextView(c);
         b.setText(label);
         b.setTextColor(Color.WHITE);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
         b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setGravity(Gravity.CENTER);
         b.setBackground(pill(bg, 0x55FFFFFF, 7, c));
@@ -241,12 +335,32 @@ public final class PoliceOverlay {
     private static void refreshStatusNow() {
         if (!attached) return;
         String st = PoliceBridge.status();
-        if (statusTv != null) statusTv.setText(st);
+        if (st == null) return;
+        boolean on = st.contains("Duty:ON");
+        boolean inVeh = st.contains("Veh:1");
+        String hint = "";
+        int hi = st.indexOf("|H:");
+        if (hi >= 0) hint = st.substring(hi + 3);
+
         if (badgeCodeTv != null) {
-            boolean on = st != null && st.contains("Duty:ON");
             badgeCodeTv.setText(on ? "10-8" : "10-7");
             badgeCodeTv.setTextColor(on ? 0xFF4ADE80 : 0xFFFFFFFF);
         }
+        if (statusTv != null) {
+            String line = (on ? "ĐANG TRỰC (10-8)" : "NGHỈ CA (10-7)") + (inVeh ? " · TRÊN XE" : " · ĐI BỘ");
+            if (hint.length() > 0) line += "\n" + hint;
+            statusTv.setText(line);
+        }
+
+        String mode;
+        String hLow = hint.toLowerCase();
+        if (hLow.contains("tu do") || hLow.contains("duty")) mode = "LOCKER";
+        else if (hLow.contains("bai xe") || hLow.contains("garage")) mode = "GARAGE";
+        else if (hLow.contains("callout") || hLow.contains("accept") || hLow.contains("nhiem vu")) mode = "CALLOUT";
+        else if (on && inVeh) mode = "ON_CAR";
+        else if (on) mode = "ON_FOOT";
+        else mode = "OFF_FOOT";
+        rebuildSmartBar(mode);
     }
 
     private static void startStatusLoop() {
@@ -254,9 +368,9 @@ public final class PoliceOverlay {
             @Override public void run() {
                 if (!attached) return;
                 refreshStatusNow();
-                MAIN.postDelayed(this, 1200);
+                MAIN.postDelayed(this, 600);
             }
-        }, 800);
+        }, 600);
     }
 
     public static void detach() {
@@ -264,8 +378,10 @@ public final class PoliceOverlay {
             @Override public void run() {
                 attached = false;
                 try { if (wm != null && badgeRoot != null) wm.removeView(badgeRoot); } catch (Throwable ignored) {}
+                try { if (wm != null && smartBar != null) wm.removeView(smartBar); } catch (Throwable ignored) {}
                 try { if (wm != null && panelRoot != null) wm.removeView(panelRoot); } catch (Throwable ignored) {}
                 badgeRoot = null;
+                smartBar = null;
                 panelRoot = null;
             }
         });

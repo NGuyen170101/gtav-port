@@ -28,6 +28,7 @@ jobs:
       - name: Generate SHVNX Hash-to-Name Native Map
         run: |
           python3 cpp/gen_shvnx_map.py cpp/shvnx/include/natives.h cpp/shvnx_hash_map.inc
+          python3 cpp/vi_patch_lspdnx.py cpp/lspdnx/src
 
       - name: Build libpolice_mod.so (LSPDNX ARM64)
         run: |

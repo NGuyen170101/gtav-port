@@ -28,7 +28,6 @@
 #include "shvnx_hash_map.inc"
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO,  "LSPDNX_AND", __VA_ARGS__)
-#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "LSPDNX_AND", __VA_ARGS__)
 
 extern "C" {
 const ShvNxPlugin* shvPluginQuery();
@@ -76,10 +75,29 @@ std::unordered_map<int32_t, int> gVirtHold;
 std::unordered_map<int32_t, int> gVirtPulse;
 std::atomic<int> gPendingDutyToggle{0};
 
+// Live context for Smart Android Action Bar
+std::mutex gHintMtx;
+std::string gLastHint;
+double gLastHintMs = 0.0;
+std::atomic<bool> gInVehicle{false};
+
 double NowMs() {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
+}
+
+float SlotToFloat(uint64_t slot) {
+    float f = 0.0f;
+    uint32_t u = uint32_t(slot);
+    memcpy(&f, &u, sizeof(f));
+    return f;
+}
+
+uint64_t FloatToSlot(float f) {
+    uint32_t u = 0;
+    memcpy(&u, &f, sizeof(u));
+    return uint64_t(u);
 }
 
 uint16_t Rd16(const uint8_t* p) { return uint16_t(p[0]) | (uint16_t(p[1]) << 8); }
@@ -217,14 +235,12 @@ bool CheckVirtualControl(uint64_t hash, int32_t ctrl) {
     bool isJust = (hash == kHash_IS_CONTROL_JUST_PRESSED || hash == kHash_IS_DISABLED_CONTROL_JUST_PRESSED);
     if (isJust) {
         auto it = gVirtPulse.find(ctrl);
-        if (it != gVirtPulse.end() && it->second > 0) return true;
-        return false;
+        return (it != gVirtPulse.end() && it->second > 0);
     } else {
         auto it = gVirtHold.find(ctrl);
         if (it != gVirtHold.end() && it->second > 0) return true;
         auto pit = gVirtPulse.find(ctrl);
-        if (pit != gVirtPulse.end() && pit->second > 0) return true;
-        return false;
+        return (pit != gVirtPulse.end() && pit->second > 0);
     }
 }
 
@@ -235,6 +251,19 @@ void DecayVirtualControls() {
     }
     for (auto it = gVirtHold.begin(); it != gVirtHold.end(); ) {
         if (--it->second <= 0) it = gVirtHold.erase(it); else ++it;
+    }
+}
+
+void CaptureHintIfRelevant(const char* txt) {
+    if (!txt || !txt[0]) return;
+    if (strstr(txt, "[TUONG TAC]") || strstr(txt, "Tu Do") || strstr(txt, "Bai Xe") ||
+        strstr(txt, "Duty") || strstr(txt, "Garage") || strstr(txt, "Callout") ||
+        strstr(txt, "Accept") || strstr(txt, "Traffic") || strstr(txt, "Pull over") ||
+        strstr(txt, "DUNG XE") || strstr(txt, "TIN BAO") || strstr(txt, "NHIEM VU") ||
+        strstr(txt, "CHI VIEN") || strstr(txt, "Custody") || strstr(txt, "Arrest")) {
+        std::lock_guard<std::mutex> lk(gHintMtx);
+        gLastHint = txt;
+        gLastHintMs = NowMs();
     }
 }
 
@@ -258,6 +287,26 @@ bool HostInvoke(uint64_t hash, void* rawCtx, uint32_t) {
             gLastStatus = NativeCall_Ok;
             return true;
         }
+    }
+
+    // Shift left-aligned LSPDNX menus/hints right (+0.068f) so V Trainer & badge never overlap text
+    constexpr float kShiftX = 0.068f;
+    if (hash == kHash_DRAW_RECT && ctx->m_nArgCount >= 4) {
+        float x = SlotToFloat(ctx->m_args[0]);
+        if (x < 0.30f) ctx->m_args[0] = FloatToSlot(x + kShiftX);
+    } else if (hash == kHash_END_TEXT_COMMAND_DISPLAY_TEXT && ctx->m_nArgCount >= 2) {
+        float x = SlotToFloat(ctx->m_args[0]);
+        if (x < 0.30f) ctx->m_args[0] = FloatToSlot(x + kShiftX);
+    } else if (hash == kHash_SET_TEXT_WRAP && ctx->m_nArgCount >= 2) {
+        float x0 = SlotToFloat(ctx->m_args[0]);
+        float x1 = SlotToFloat(ctx->m_args[1]);
+        if (x1 > 0.01f && x1 < 0.35f) {
+            ctx->m_args[0] = FloatToSlot(x0 + kShiftX);
+            ctx->m_args[1] = FloatToSlot(x1 + kShiftX);
+        }
+    } else if (hash == kHash_ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME && ctx->m_nArgCount >= 1) {
+        const char* str = reinterpret_cast<const char*>(ctx->m_args[0]);
+        CaptureHintIfRelevant(str);
     }
 
     NativeFn fn = ResolveByHash(hash);
@@ -349,6 +398,18 @@ int32_t CallInt0(const char* name) {
     return c.GetResult<int32_t>();
 }
 
+void UpdatePlayerVehicleFlag() {
+    int32_t ped = CallInt0("PLAYER_PED_ID");
+    if (ped == 0) { gInVehicle.store(false); return; }
+    auto it = gNameToFn.find("IS_PED_IN_ANY_VEHICLE");
+    if (it == gNameToFn.end()) return;
+    ScriptHook::NativeContext c;
+    c.Push(ped);
+    c.Push(0);
+    it->second(&c);
+    gInVehicle.store(c.GetResult<int32_t>() != 0);
+}
+
 int HostEnumerate(void*, uint32_t kind, int32_t* out, uint32_t cap) {
     if (!out || cap == 0) return 0;
     int32_t playerPed = CallInt0("PLAYER_PED_ID");
@@ -388,13 +449,9 @@ ShvNxApi gAndroidApi{};
 ShvNxExtensions gAndroidExt{};
 
 void PluginFiberEntry() {
-    if (gPlugin && gPlugin->run) {
-        gPlugin->run();
-    }
+    if (gPlugin && gPlugin->run) gPlugin->run();
     gFiberExited = true;
-    for (;;) {
-        fiber_switch(gPluginCtx, gHostCtx);
-    }
+    for (;;) fiber_switch(gPluginCtx, gHostCtx);
 }
 
 void StepLspdnxFrame() {
@@ -402,6 +459,8 @@ void StepLspdnxFrame() {
     int32_t curFrame = CallInt0("GET_FRAME_COUNT");
     if (curFrame == gLastGameFrame) return;
     gLastGameFrame = curFrame;
+
+    if ((curFrame & 15) == 0) UpdatePlayerVehicleFlag();
 
     if (gPendingDutyToggle.exchange(0) == 1 && gCustomNatives.count(LxApi::IS_ON_DUTY) && gCustomNatives.count(LxApi::SET_DUTY)) {
         ScriptHook::NativeContext c1;
@@ -448,9 +507,7 @@ void StepLspdnxFrame() {
         shvPluginBindExtensions(&gAndroidExt);
         shvBindApi(&gAndroidApi);
         gPlugin = shvPluginQuery();
-        if (gPlugin && gPlugin->initialize) {
-            gPlugin->initialize(&gAndroidApi);
-        }
+        if (gPlugin && gPlugin->initialize) gPlugin->initialize(&gAndroidApi);
 
         uintptr_t top = (reinterpret_cast<uintptr_t>(gFiberStack + kFiberStackSize) & ~15ULL);
         memset(gPluginCtx, 0, sizeof(gPluginCtx));
@@ -492,16 +549,15 @@ void InitEngine() {
             A64HookFunction(gUpdateAddr, reinterpret_cast<void*>(&HookedUpdate), reinterpret_cast<void**>(&gOrigUpdate));
         }
         gReady.store(true);
-        LOGI("LSPDNX-Android ready! Natives=%zu Wait=%p", gNameToFn.size(), gWaitAddr);
     }
 }
 
-void PulseCtrl(std::initializer_list<int32_t> ctrls, int frames = 2) {
+void PulseCtrl(std::initializer_list<int32_t> ctrls, int frames = 1) {
     std::lock_guard<std::mutex> lk(gInputMtx);
     for (int32_t c : ctrls) gVirtPulse[c] = frames;
 }
 
-void HoldCtrl(std::initializer_list<int32_t> ctrls, int frames = 4) {
+void HoldCtrl(std::initializer_list<int32_t> ctrls, int frames = 2) {
     std::lock_guard<std::mutex> lk(gInputMtx);
     for (int32_t c : ctrls) gVirtHold[c] = frames;
 }
@@ -517,48 +573,31 @@ JNIEXPORT void JNICALL Java_com_thegwchr_fuzzy_police_PoliceBridge_nativeCommand
     if (now - lastCmdMs < 140.0) return;
     lastCmdMs = now;
     switch (cmd) {
-        case 1:
+        case 1: // Open/Close Main Menu (LB + D-pad Up)
             HoldCtrl({37, 89, 205, 226}, 2);
             PulseCtrl({27, 172, 188}, 1);
             break;
-        case 2:
+        case 2: // Toggle Duty
             gPendingDutyToggle.store(1);
             break;
-        case 3:
-            PulseCtrl({188, 172}, 1);
+        case 3: PulseCtrl({188, 172}, 1); break;          // UP
+        case 4: PulseCtrl({187, 173}, 1); break;          // DOWN
+        case 5: PulseCtrl({189, 174}, 1); break;          // LEFT
+        case 6: PulseCtrl({190, 175}, 1); break;          // RIGHT
+        case 7: PulseCtrl({201, 176, 18}, 1); break;      // ACCEPT (A)
+        case 8: PulseCtrl({202, 177}, 1); break;          // BACK (B)
+        case 9: PulseCtrl({205, 37, 226}, 1); break;      // LB
+        case 10: PulseCtrl({206, 44, 227}, 1); break;     // RB
+        case 11: PulseCtrl({86, 351}, 1); break;          // PULLOVER / HORN
+        case 12: PulseCtrl({51, 74, 190}, 1); break;      // INTERACT (D-Pad Right)
+        case 13: PulseCtrl({85, 189}, 1); break;          // DLS LIGHTS / TRAFFIC STOP MENU (D-Pad Left)
+        case 14: PulseCtrl({19, 187, 173}, 1); break;     // SIREN TONE / CALLOUT ACCEPT (D-Pad Down)
+        case 15: // BACKUP MENU (LB + D-pad Right)
+            HoldCtrl({37, 89, 205, 226}, 2);
+            PulseCtrl({51, 74, 190, 175}, 1);
             break;
-        case 4:
-            PulseCtrl({187, 173}, 1);
-            break;
-        case 5:
-            PulseCtrl({189, 174}, 1);
-            break;
-        case 6:
-            PulseCtrl({190, 175}, 1);
-            break;
-        case 7:
-            PulseCtrl({201, 176, 18}, 1);
-            break;
-        case 8:
-            PulseCtrl({202, 177}, 1);
-            break;
-        case 9:
-            PulseCtrl({205, 37, 226}, 1);
-            break;
-        case 10:
-            PulseCtrl({206, 44, 227}, 1);
-            break;
-        case 11:
-            PulseCtrl({86, 351}, 1);
-            break;
-        case 12:
-            PulseCtrl({51, 74, 190}, 1);
-            break;
-        case 13:
-            PulseCtrl({85, 189}, 1);
-            break;
-        case 14:
-            PulseCtrl({19, 187, 173}, 1);
+        case 16: // COMPULITE MDT (D-pad Up in vehicle)
+            PulseCtrl({27, 172, 188}, 1);
             break;
         default: break;
     }
@@ -572,12 +611,19 @@ JNIEXPORT jstring JNICALL Java_com_thegwchr_fuzzy_police_PoliceBridge_nativeGetS
         HostInvoke(LxApi::IS_ON_DUTY, &c, sizeof(c));
         onDuty = c.GetResult<bool>();
     }
-    char buf[256];
+    std::string hint;
+    {
+        std::lock_guard<std::mutex> lk(gHintMtx);
+        if (NowMs() - gLastHintMs < 1200.0) hint = gLastHint;
+    }
+    char buf[384];
     snprintf(buf, sizeof(buf),
-             "[LSPDNX 0.9.6] Duty:%s | N:%zu | F:%llu\nBam MO MENU LSPDNX de mo giao dien goc!",
+             "LSPDNX|Duty:%s|Veh:%d|N:%zu|F:%llu|H:%s",
              onDuty ? "ON" : "OFF",
+             gInVehicle.load() ? 1 : 0,
              gNameToFn.size(),
-             static_cast<unsigned long long>(gPluginFrames.load()));
+             static_cast<unsigned long long>(gPluginFrames.load()),
+             hint.c_str());
     return env->NewStringUTF(buf);
 }
 

@@ -15,6 +15,8 @@ public final class PoliceBridge {
     public static final int CMD_INTERACT    = 12;
     public static final int CMD_SIREN       = 13;
     public static final int CMD_DISPATCH    = 14;
+    public static final int CMD_BACKUP_MENU = 15;
+    public static final int CMD_MDT         = 16;
 
     private static volatile boolean loaded = false;
     private static volatile String loadErr = null;
@@ -40,8 +42,8 @@ public final class PoliceBridge {
 
     public static String status() {
         ensureLoaded();
-        if (!loaded) return "[LSPDNX] Duty:OFF\nERR: " + loadErr;
-        try { return nativeGetStatus(); } catch (Throwable t) { return "[LSPDNX] Duty:OFF\nERR: " + t.getMessage(); }
+        if (!loaded) return "LSPDNX|Duty:OFF|Veh:0|N:0|F:0|H:ERR " + loadErr;
+        try { return nativeGetStatus(); } catch (Throwable t) { return "LSPDNX|Duty:OFF|Veh:0|N:0|F:0|H:ERR"; }
     }
 
     public static native void nativeCommand(int cmd);

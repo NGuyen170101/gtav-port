@@ -12,21 +12,25 @@ for name, h in pat.findall(src):
         pairs[hv] = name
 
 items = sorted(pairs.items())
-want_pad = [
+want = [
     'IS_CONTROL_JUST_PRESSED',
     'IS_CONTROL_PRESSED',
     'IS_DISABLED_CONTROL_JUST_PRESSED',
     'IS_DISABLED_CONTROL_PRESSED',
+    'DRAW_RECT',
+    'END_TEXT_COMMAND_DISPLAY_TEXT',
+    'SET_TEXT_WRAP',
+    'ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME',
 ]
-pad_hashes = {n: 0 for n in want_pad}
+special = {n: 0 for n in want}
 for hv, name in items:
-    if name in pad_hashes:
-        pad_hashes[name] = hv
+    if name in special:
+        special[name] = hv
 
 with open(sys.argv[2], 'w', encoding='utf-8') as f:
     f.write('// Auto-generated from ScriptHookV-NX include/natives.h\n')
     f.write('#pragma once\n#include <stdint.h>\n#include <stddef.h>\n')
-    for n, hv in pad_hashes.items():
+    for n, hv in special.items():
         f.write(f'constexpr uint64_t kHash_{n} = 0x{hv:016x}ULL;\n')
     f.write('struct ShvNxHashEntry { uint64_t hash; const char* name; };\n')
     f.write(f'static constexpr size_t kShvNxHashCount = {len(items)};\n')
