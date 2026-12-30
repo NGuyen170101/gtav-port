@@ -179,7 +179,7 @@ public final class PoliceOverlay {
             }
         });
 
-        wm.addView(badgeRoot, badgeLp);
+        wm.addView(badgeRoot, applySrcWindow(badgeLp));
     }
 
     private static void buildPanel(final Context ctx) {
@@ -354,7 +354,7 @@ public final class PoliceOverlay {
         panelLp.x = dp(ctx, 10);
         panelLp.y = dp(ctx, 12);
 
-        wm.addView(panelRoot, panelLp);
+        wm.addView(panelRoot, applySrcWindow(panelLp));
     }
 
     private static void renderCurrentTab() {
