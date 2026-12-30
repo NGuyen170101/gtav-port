@@ -1,17 +1,10 @@
-#include "core.h"
-#include "dls_mem.h"
+#include <stdint.h>
 #include "btnicons.h"
 
-void DlsMemTick() {
-    g_dlsMem.phase = 3;
-    g_dlsMem.finished = true;
-    g_dlsMem.found = false;
+extern "C" uint32_t rb_query_memory(void*, uint32_t* pageInfo, uint64_t) {
+    if (pageInfo) *pageInfo = 0;
+    return 1u;
 }
-int32_t DlsBindLogCount() { return 0; }
-const char* DlsBindLogLine(int32_t) { return ""; }
-void ReplayPromptSuppress() {}
-uint64_t DlsMemBlockFor(int32_t) { return 0; }
-void DlsMemSync(bool, const DlsCfg*, int32_t, int32_t, Vehicle) {}
 
 void BtnIconsEnsureLoaded() {}
 bool BtnIconsReady() { return false; }

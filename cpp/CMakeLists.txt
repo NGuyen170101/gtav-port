@@ -20,6 +20,7 @@ add_library(police_mod SHARED
     lspdnx/src/callouts.cpp
     lspdnx/src/backup_pursuit.cpp
     lspdnx/src/dls.cpp
+    lspdnx/src/dls_mem.cpp
     lspdnx/src/duty.cpp
     lspdnx/src/pullover.cpp
     lspdnx/src/ped_menus.cpp
