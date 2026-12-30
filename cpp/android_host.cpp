@@ -512,49 +512,53 @@ extern "C" {
 
 JNIEXPORT void JNICALL Java_com_thegwchr_fuzzy_police_PoliceBridge_nativeCommand(JNIEnv*, jclass, jint cmd) {
     if (!gReady.load()) InitEngine();
+    static double lastCmdMs = 0.0;
+    double now = NowMs();
+    if (now - lastCmdMs < 140.0) return;
+    lastCmdMs = now;
     switch (cmd) {
         case 1:
-            HoldCtrl({37, 89, 205, 226}, 5);
-            PulseCtrl({27, 172, 188}, 3);
+            HoldCtrl({37, 89, 205, 226}, 2);
+            PulseCtrl({27, 172, 188}, 1);
             break;
         case 2:
             gPendingDutyToggle.store(1);
             break;
         case 3:
-            PulseCtrl({188, 172}, 2);
+            PulseCtrl({188, 172}, 1);
             break;
         case 4:
-            PulseCtrl({187, 173}, 2);
+            PulseCtrl({187, 173}, 1);
             break;
         case 5:
-            PulseCtrl({189, 174}, 2);
+            PulseCtrl({189, 174}, 1);
             break;
         case 6:
-            PulseCtrl({190, 175}, 2);
+            PulseCtrl({190, 175}, 1);
             break;
         case 7:
-            PulseCtrl({201, 176, 18}, 2);
+            PulseCtrl({201, 176, 18}, 1);
             break;
         case 8:
-            PulseCtrl({202, 177}, 2);
+            PulseCtrl({202, 177}, 1);
             break;
         case 9:
-            PulseCtrl({205, 37, 226}, 2);
+            PulseCtrl({205, 37, 226}, 1);
             break;
         case 10:
-            PulseCtrl({206, 44, 227}, 2);
+            PulseCtrl({206, 44, 227}, 1);
             break;
         case 11:
-            PulseCtrl({86, 351}, 3);
+            PulseCtrl({86, 351}, 1);
             break;
         case 12:
-            PulseCtrl({51, 74, 190}, 3);
+            PulseCtrl({51, 74, 190}, 1);
             break;
         case 13:
-            PulseCtrl({85, 189}, 3);
+            PulseCtrl({85, 189}, 1);
             break;
         case 14:
-            PulseCtrl({19, 187, 173}, 3);
+            PulseCtrl({19, 187, 173}, 1);
             break;
         default: break;
     }
