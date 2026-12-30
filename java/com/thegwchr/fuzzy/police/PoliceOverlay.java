@@ -25,17 +25,12 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 public final class PoliceOverlay {
-    private static WindowManager.LayoutParams savedSrcLp;
     private static WindowManager.LayoutParams applySrcWindow(WindowManager.LayoutParams lp) {
         if (savedSrcLp != null) {
             lp.type = savedSrcLp.type;
             if (savedSrcLp.token != null) lp.token = savedSrcLp.token;
         }
         return lp;
-    }
-    public static void attach(final Context ctx, final WindowManager.LayoutParams srcLp) {
-        if (srcLp != null) savedSrcLp = srcLp;
-        attach(ctx);
     }
     public static void toggleOrAttach(final Context ctx, final View anchor) {
         if (anchor != null) {
