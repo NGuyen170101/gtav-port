@@ -1,15 +1,20 @@
 package com.thegwchr.fuzzy.police;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
@@ -17,6 +22,7 @@ import android.widget.TextView;
 
 public final class PoliceOverlay {
     public static volatile String lastError = null;
+    private static final String PREFS = "lspd_overlay_prefs";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static WindowManager wm;
     private static WindowManager.LayoutParams savedSrcLp;
@@ -26,19 +32,30 @@ public final class PoliceOverlay {
     private static WindowManager.LayoutParams badgeLp;
     private static TextView badgeCodeTv;
 
-    private static LinearLayout panelRoot;
-    private static WindowManager.LayoutParams panelLp;
-    private static TextView statusTv;
+    // Compact Mini D-Pad (replaces bulky 15-button panel)
+    private static LinearLayout miniPad;
+    private static WindowManager.LayoutParams miniPadLp;
+    private static TextView miniStatusTv;
 
-    // Slim Smart Context Action Bar (optimized for 20:9 120Hz)
+    // Ultra-slim Smart Context Bar (auto-fade + draggable)
     private static LinearLayout smartBar;
+    private static LinearLayout smartChipWrap;
     private static WindowManager.LayoutParams smartLp;
     private static String lastSmartMode = "";
     private static String lastStatusRaw = "";
     private static boolean smartHidden = false;
-
-    private static boolean panelOpen = false;
+    private static boolean miniPadOpen = false;
     private static boolean attached = false;
+
+    private static long lastBadgeTapMs = 0L;
+    private static Runnable pendingSingleTap;
+    private static final Runnable FADE_TASK = new Runnable() {
+        @Override public void run() {
+            if (!attached || miniPadOpen) return;
+            if (badgeRoot != null) badgeRoot.animate().alpha(0.38f).setDuration(300).start();
+            if (smartBar != null && !smartHidden) smartBar.animate().alpha(0.38f).setDuration(300).start();
+        }
+    };
 
     private static int dp(Context c, float v) {
         return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, c.getResources().getDisplayMetrics()));
@@ -60,6 +77,31 @@ public final class PoliceOverlay {
         return lp;
     }
 
+    private static SharedPreferences prefs() {
+        return appCtx != null ? appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE) : null;
+    }
+
+    private static void haptic(View v, boolean strong) {
+        if (v == null) return;
+        try {
+            v.performHapticFeedback(
+                strong ? HapticFeedbackConstants.LONG_PRESS : HapticFeedbackConstants.KEYBOARD_TAP,
+                HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
+            );
+        } catch (Throwable ignored) {}
+    }
+
+    private static void wakeUi() {
+        MAIN.removeCallbacks(FADE_TASK);
+        if (badgeRoot != null) { badgeRoot.animate().cancel(); badgeRoot.setAlpha(1.0f); }
+        if (smartBar != null) { smartBar.animate().cancel(); smartBar.setAlpha(1.0f); }
+    }
+
+    private static void scheduleFade() {
+        MAIN.removeCallbacks(FADE_TASK);
+        if (!miniPadOpen) MAIN.postDelayed(FADE_TASK, 4500);
+    }
+
     public static void attach(final Context ctx, final WindowManager.LayoutParams srcLp) {
         if (srcLp != null) savedSrcLp = srcLp;
         attach(ctx);
@@ -74,8 +116,9 @@ public final class PoliceOverlay {
                     appCtx = ctx;
                     wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
                     if (wm == null) { lastError = "WindowManager null"; return; }
+                    SharedPreferences sp = prefs();
 
-                    // 1) Compact LSPD Badge (tap: control pad, long-press: hide/show smart bar)
+                    // 1) Smart LSPD Badge (tap: menu, double-tap: backup, long-press: toggle bar, drag: move)
                     badgeRoot = new LinearLayout(ctx);
                     badgeRoot.setOrientation(LinearLayout.VERTICAL);
                     badgeRoot.setGravity(Gravity.CENTER);
@@ -87,29 +130,16 @@ public final class PoliceOverlay {
                     shield.setIncludeFontPadding(false);
                     shield.setGravity(Gravity.CENTER);
                     shield.setBackground(pill(0xCC0A1324, 0xCC38BDF8, 1.0f, 19, ctx));
-                    badgeRoot.addView(shield, new LinearLayout.LayoutParams(dp(ctx, 38), dp(ctx, 38)));
+                    badgeRoot.addView(shield, new LinearLayout.LayoutParams(dp(ctx, 36), dp(ctx, 36)));
 
                     badgeCodeTv = new TextView(ctx);
                     badgeCodeTv.setText("10-7");
                     badgeCodeTv.setTextColor(0xFFFFFFFF);
-                    badgeCodeTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+                    badgeCodeTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f);
                     badgeCodeTv.setTypeface(Typeface.DEFAULT_BOLD);
                     badgeCodeTv.setIncludeFontPadding(false);
                     badgeCodeTv.setGravity(Gravity.CENTER);
                     badgeRoot.addView(badgeCodeTv);
-
-                    badgeRoot.setOnClickListener(new View.OnClickListener() {
-                        @Override public void onClick(View v) { togglePanel(); }
-                    });
-                    badgeRoot.setOnLongClickListener(new View.OnLongClickListener() {
-                        @Override public boolean onLongClick(View v) {
-                            smartHidden = !smartHidden;
-                            if (smartBar != null) {
-                                smartBar.setVisibility(smartHidden ? View.GONE : View.VISIBLE);
-                            }
-                            return true;
-                        }
-                    });
 
                     badgeLp = new WindowManager.LayoutParams(
                         WindowManager.LayoutParams.WRAP_CONTENT,
@@ -119,16 +149,33 @@ public final class PoliceOverlay {
                         PixelFormat.TRANSLUCENT
                     );
                     badgeLp.gravity = Gravity.TOP | Gravity.START;
-                    badgeLp.x = dp(ctx, 8);
-                    badgeLp.y = dp(ctx, 60);
+                    badgeLp.x = sp != null ? sp.getInt("badge_x", dp(ctx, 8)) : dp(ctx, 8);
+                    badgeLp.y = sp != null ? sp.getInt("badge_y", dp(ctx, 60)) : dp(ctx, 60);
+                    setupBadgeTouch(ctx);
                     wm.addView(badgeRoot, applySrcWindow(badgeLp));
 
-                    // 2) Ultra-Slim Glass Smart Action Bar (single-line, sits cleanly above Speed Radar)
+                    // 2) Ultra-Slim Draggable Smart Bar
                     smartBar = new LinearLayout(ctx);
                     smartBar.setOrientation(LinearLayout.HORIZONTAL);
                     smartBar.setGravity(Gravity.CENTER_VERTICAL);
-                    smartBar.setPadding(dp(ctx, 4), dp(ctx, 3), dp(ctx, 4), dp(ctx, 3));
+                    smartBar.setPadding(dp(ctx, 3), dp(ctx, 3), dp(ctx, 4), dp(ctx, 3));
                     smartBar.setBackground(pill(0x9608101E, 0x4460A5FA, 0.8f, 15, ctx));
+
+                    TextView dragHandle = new TextView(ctx);
+                    dragHandle.setText("⋮");
+                    dragHandle.setTextColor(0xAA94A3B8);
+                    dragHandle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+                    dragHandle.setGravity(Gravity.CENTER);
+                    dragHandle.setPadding(dp(ctx, 4), dp(ctx, 2), dp(ctx, 4), dp(ctx, 2));
+                    setupSmartDrag(dragHandle);
+                    smartBar.addView(dragHandle, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                    smartChipWrap = new LinearLayout(ctx);
+                    smartChipWrap.setOrientation(LinearLayout.HORIZONTAL);
+                    smartChipWrap.setGravity(Gravity.CENTER_VERTICAL);
+                    smartBar.addView(smartChipWrap, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
                     smartLp = new WindowManager.LayoutParams(
                         WindowManager.LayoutParams.WRAP_CONTENT,
@@ -138,81 +185,76 @@ public final class PoliceOverlay {
                         PixelFormat.TRANSLUCENT
                     );
                     smartLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-                    smartLp.x = 0;
-                    smartLp.y = dp(ctx, 20);
+                    smartLp.x = sp != null ? sp.getInt("smart_x", 0) : 0;
+                    smartLp.y = sp != null ? sp.getInt("smart_y", dp(ctx, 20)) : dp(ctx, 20);
                     wm.addView(smartBar, applySrcWindow(smartLp));
 
-                    // 3) Compact Vietnamese Control Pad (right side)
-                    panelRoot = new LinearLayout(ctx);
-                    panelRoot.setOrientation(LinearLayout.VERTICAL);
-                    panelRoot.setPadding(dp(ctx, 7), dp(ctx, 7), dp(ctx, 7), dp(ctx, 7));
-                    panelRoot.setBackground(pill(0xCC07101E, 0x883B82F6, 1.0f, 14, ctx));
-                    panelRoot.setVisibility(View.GONE);
+                    // 3) Compact Transparent Mini D-Pad (auto-appears on menu open)
+                    miniPad = new LinearLayout(ctx);
+                    miniPad.setOrientation(LinearLayout.VERTICAL);
+                    miniPad.setPadding(dp(ctx, 6), dp(ctx, 5), dp(ctx, 6), dp(ctx, 6));
+                    miniPad.setBackground(pill(0xB807101E, 0x663B82F6, 0.9f, 13, ctx));
+                    miniPad.setVisibility(View.GONE);
 
-                    TextView title = new TextView(ctx);
-                    title.setText("LSPD · ĐIỀU KHIỂN");
-                    title.setTextColor(0xFF60A5FA);
-                    title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-                    title.setTypeface(Typeface.DEFAULT_BOLD);
-                    title.setGravity(Gravity.CENTER);
-                    panelRoot.addView(title);
+                    LinearLayout hdr = new LinearLayout(ctx);
+                    hdr.setOrientation(LinearLayout.HORIZONTAL);
+                    hdr.setGravity(Gravity.CENTER_VERTICAL);
+                    miniStatusTv = new TextView(ctx);
+                    miniStatusTv.setText("LSPD · D-PAD");
+                    miniStatusTv.setTextColor(0xFF93C5FD);
+                    miniStatusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f);
+                    miniStatusTv.setTypeface(Typeface.DEFAULT_BOLD);
+                    miniStatusTv.setSingleLine(true);
+                    hdr.addView(miniStatusTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-                    statusTv = new TextView(ctx);
-                    statusTv.setText("Đang kết nối LSPDNX...");
-                    statusTv.setTextColor(0xFFCBD5E1);
-                    statusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f);
-                    statusTv.setGravity(Gravity.CENTER);
-                    statusTv.setPadding(0, dp(ctx, 2), 0, dp(ctx, 5));
-                    panelRoot.addView(statusTv);
+                    TextView closeBtn = new TextView(ctx);
+                    closeBtn.setText("✕");
+                    closeBtn.setTextColor(0xFFCBD5E1);
+                    closeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+                    closeBtn.setPadding(dp(ctx, 6), dp(ctx, 1), dp(ctx, 2), dp(ctx, 1));
+                    closeBtn.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View v) { haptic(v, false); setMiniPadVisible(false); }
+                    });
+                    hdr.addView(closeBtn);
+                    LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    hlp.bottomMargin = dp(ctx, 4);
+                    miniPad.addView(hdr, hlp);
 
-                    addRow(ctx,
-                        makeBtn(ctx, "★ MENU LSPD", 0xDD1D4ED8, PoliceBridge.CMD_OPEN_MENU),
-                        makeBtn(ctx, "🚔 CHI VIỆN", 0xDD7C3AED, PoliceBridge.CMD_BACKUP_MENU)
+                    addMiniRow(ctx,
+                        makePadBtn(ctx, "◀ TAB", 0xCC1E293B, PoliceBridge.CMD_LB, false, false),
+                        makePadBtn(ctx, "▲", 0xCC334155, PoliceBridge.CMD_UP, true, false),
+                        makePadBtn(ctx, "TAB ▶", 0xCC1E293B, PoliceBridge.CMD_RB, false, false)
                     );
-                    addRow(ctx,
-                        makeBtn(ctx, "◀ TAB", 0xDD1E293B, PoliceBridge.CMD_LB),
-                        makeBtn(ctx, "▲ LÊN", 0xDD334155, PoliceBridge.CMD_UP),
-                        makeBtn(ctx, "TAB ▶", 0xDD1E293B, PoliceBridge.CMD_RB)
+                    addMiniRow(ctx,
+                        makePadBtn(ctx, "◀", 0xCC334155, PoliceBridge.CMD_LEFT, false, false),
+                        makePadBtn(ctx, "✓", 0xCC16A34A, PoliceBridge.CMD_ACCEPT, false, false),
+                        makePadBtn(ctx, "▶", 0xCC334155, PoliceBridge.CMD_RIGHT, false, false)
                     );
-                    addRow(ctx,
-                        makeBtn(ctx, "◀ TRÁI", 0xDD334155, PoliceBridge.CMD_LEFT),
-                        makeBtn(ctx, "✓ CHỌN", 0xDD16A34A, PoliceBridge.CMD_ACCEPT),
-                        makeBtn(ctx, "PHẢI ▶", 0xDD334155, PoliceBridge.CMD_RIGHT)
-                    );
-                    addRow(ctx,
-                        makeBtn(ctx, "✕ LÙI", 0xDDDC2626, PoliceBridge.CMD_BACK),
-                        makeBtn(ctx, "▼ XUỐNG", 0xDD334155, PoliceBridge.CMD_DOWN),
-                        makeBtn(ctx, "ẨN BẢNG", 0xDD475569, -1)
-                    );
-                    addRow(ctx,
-                        makeBtn(ctx, "🚨 DỪNG XE", 0xDDB91C1C, PoliceBridge.CMD_PULLOVER),
-                        makeBtn(ctx, "✋ TƯƠNG TÁC", 0xDD0369A1, PoliceBridge.CMD_INTERACT)
-                    );
-                    addRow(ctx,
-                        makeBtn(ctx, "🔦 ĐÈN / MENU", 0xDDD97706, PoliceBridge.CMD_SIREN),
-                        makeBtn(ctx, "📢 CÒI / VỤ VIỆC", 0xDD4338CA, PoliceBridge.CMD_DISPATCH)
-                    );
-                    addRow(ctx,
-                        makeBtn(ctx, "💻 MDT", 0xDD0F766E, PoliceBridge.CMD_MDT),
-                        makeBtn(ctx, "👁 ẨN/HIỆN THANH", 0xDD334155, -6)
+                    addMiniRow(ctx,
+                        makePadBtn(ctx, "↩ Lùi", 0xCCDC2626, PoliceBridge.CMD_BACK, false, true),
+                        makePadBtn(ctx, "▼", 0xCC334155, PoliceBridge.CMD_DOWN, true, false),
+                        makePadBtn(ctx, "Ẩn", 0xCC475569, -1, false, false)
                     );
 
-                    panelLp = new WindowManager.LayoutParams(
-                        dp(ctx, 210),
+                    miniPadLp = new WindowManager.LayoutParams(
+                        dp(ctx, 158),
                         WindowManager.LayoutParams.WRAP_CONTENT,
                         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                         PixelFormat.TRANSLUCENT
                     );
-                    panelLp.gravity = Gravity.CENTER_VERTICAL | Gravity.END;
-                    panelLp.x = dp(ctx, 8);
-                    panelLp.y = 0;
-                    wm.addView(panelRoot, applySrcWindow(panelLp));
+                    miniPadLp.gravity = Gravity.CENTER_VERTICAL | Gravity.END;
+                    miniPadLp.x = sp != null ? sp.getInt("pad_x", dp(ctx, 8)) : dp(ctx, 8);
+                    miniPadLp.y = sp != null ? sp.getInt("pad_y", dp(ctx, 10)) : dp(ctx, 10);
+                    setupMiniPadDrag(hdr);
+                    wm.addView(miniPad, applySrcWindow(miniPadLp));
 
                     attached = true;
                     lastError = null;
                     rebuildSmartBar("OFF_FOOT");
                     startStatusLoop();
+                    scheduleFade();
                 } catch (Throwable t) {
                     lastError = t.getClass().getSimpleName() + ": " + t.getMessage();
                 }
@@ -220,7 +262,138 @@ public final class PoliceOverlay {
         });
     }
 
-    private static void addSmartChip(Context c, String label, int bg, final int cmd) {
+    private static void setupBadgeTouch(final Context ctx) {
+        final int slopSq = ViewConfiguration.get(ctx).getScaledTouchSlop() * ViewConfiguration.get(ctx).getScaledTouchSlop();
+        badgeRoot.setOnTouchListener(new View.OnTouchListener() {
+            float downX, downY;
+            int startX, startY;
+            boolean dragging, longFired;
+            final Runnable longTask = new Runnable() {
+                @Override public void run() {
+                    if (dragging) return;
+                    longFired = true;
+                    haptic(badgeRoot, true);
+                    smartHidden = !smartHidden;
+                    if (smartBar != null) smartBar.setVisibility(smartHidden ? View.GONE : View.VISIBLE);
+                }
+            };
+
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                int act = e.getActionMasked();
+                if (act == MotionEvent.ACTION_DOWN) {
+                    wakeUi();
+                    downX = e.getRawX(); downY = e.getRawY();
+                    startX = badgeLp.x; startY = badgeLp.y;
+                    dragging = false; longFired = false;
+                    MAIN.postDelayed(longTask, 480);
+                    return true;
+                } else if (act == MotionEvent.ACTION_MOVE) {
+                    float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
+                    if (!dragging && (dx * dx + dy * dy > slopSq)) {
+                        dragging = true;
+                        MAIN.removeCallbacks(longTask);
+                        if (pendingSingleTap != null) MAIN.removeCallbacks(pendingSingleTap);
+                    }
+                    if (dragging) {
+                        badgeLp.x = startX + Math.round(dx);
+                        badgeLp.y = startY + Math.round(dy);
+                        try { wm.updateViewLayout(badgeRoot, badgeLp); } catch (Throwable ignored) {}
+                    }
+                    return true;
+                } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                    MAIN.removeCallbacks(longTask);
+                    if (dragging) {
+                        SharedPreferences sp = prefs();
+                        if (sp != null) sp.edit().putInt("badge_x", badgeLp.x).putInt("badge_y", badgeLp.y).apply();
+                        scheduleFade();
+                        return true;
+                    }
+                    if (longFired) { scheduleFade(); return true; }
+                    long now = SystemClock.uptimeMillis();
+                    if (now - lastBadgeTapMs < 270) {
+                        // Double-tap: Quick Backup Menu
+                        if (pendingSingleTap != null) MAIN.removeCallbacks(pendingSingleTap);
+                        lastBadgeTapMs = 0L;
+                        haptic(v, true);
+                        PoliceBridge.send(PoliceBridge.CMD_BACKUP_MENU);
+                        setMiniPadVisible(true);
+                    } else {
+                        lastBadgeTapMs = now;
+                        pendingSingleTap = new Runnable() {
+                            @Override public void run() {
+                                haptic(badgeRoot, false);
+                                if (miniPadOpen) {
+                                    setMiniPadVisible(false);
+                                } else {
+                                    PoliceBridge.send(PoliceBridge.CMD_OPEN_MENU);
+                                    setMiniPadVisible(true);
+                                }
+                            }
+                        };
+                        MAIN.postDelayed(pendingSingleTap, 270);
+                    }
+                    scheduleFade();
+                    return true;
+                }
+                return false;
+            }
+        });
+    }
+
+    private static void setupSmartDrag(View handle) {
+        handle.setOnTouchListener(new View.OnTouchListener() {
+            float downX, downY;
+            int startX, startY;
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                int act = e.getActionMasked();
+                if (act == MotionEvent.ACTION_DOWN) {
+                    wakeUi();
+                    haptic(v, false);
+                    downX = e.getRawX(); downY = e.getRawY();
+                    startX = smartLp.x; startY = smartLp.y;
+                    return true;
+                } else if (act == MotionEvent.ACTION_MOVE) {
+                    smartLp.x = startX + Math.round(e.getRawX() - downX);
+                    smartLp.y = startY - Math.round(e.getRawY() - downY);
+                    try { wm.updateViewLayout(smartBar, smartLp); } catch (Throwable ignored) {}
+                    return true;
+                } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                    SharedPreferences sp = prefs();
+                    if (sp != null) sp.edit().putInt("smart_x", smartLp.x).putInt("smart_y", smartLp.y).apply();
+                    scheduleFade();
+                    return true;
+                }
+                return false;
+            }
+        });
+    }
+
+    private static void setupMiniPadDrag(View hdr) {
+        hdr.setOnTouchListener(new View.OnTouchListener() {
+            float downX, downY;
+            int startX, startY;
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                int act = e.getActionMasked();
+                if (act == MotionEvent.ACTION_DOWN) {
+                    downX = e.getRawX(); downY = e.getRawY();
+                    startX = miniPadLp.x; startY = miniPadLp.y;
+                    return true;
+                } else if (act == MotionEvent.ACTION_MOVE) {
+                    miniPadLp.x = startX - Math.round(e.getRawX() - downX);
+                    miniPadLp.y = startY + Math.round(e.getRawY() - downY);
+                    try { wm.updateViewLayout(miniPad, miniPadLp); } catch (Throwable ignored) {}
+                    return true;
+                } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                    SharedPreferences sp = prefs();
+                    if (sp != null) sp.edit().putInt("pad_x", miniPadLp.x).putInt("pad_y", miniPadLp.y).apply();
+                    return true;
+                }
+                return false;
+            }
+        });
+    }
+
+    private static void addSmartChip(Context c, String label, int bg, final int tapCmd, final int longCmd, final boolean openPad) {
         TextView b = new TextView(c);
         b.setText(label);
         b.setTextColor(Color.WHITE);
@@ -234,59 +407,59 @@ public final class PoliceOverlay {
         b.setBackground(pill(bg, 0x44FFFFFF, 0.6f, 11, c));
         b.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                if (cmd == -2) {
-                    PoliceBridge.send(PoliceBridge.CMD_OPEN_MENU);
-                    if (!panelOpen) togglePanel();
-                } else if (cmd == -3) {
-                    PoliceBridge.send(PoliceBridge.CMD_INTERACT);
-                    if (!panelOpen) togglePanel();
-                } else if (cmd == -4) {
-                    PoliceBridge.send(PoliceBridge.CMD_BACKUP_MENU);
-                    if (!panelOpen) togglePanel();
-                } else if (cmd == -5) {
-                    PoliceBridge.send(PoliceBridge.CMD_MDT);
-                    if (!panelOpen) togglePanel();
-                } else {
-                    PoliceBridge.send(cmd);
-                }
+                wakeUi();
+                haptic(v, false);
+                PoliceBridge.send(tapCmd);
+                if (openPad) setMiniPadVisible(true);
                 lastStatusRaw = "";
                 refreshStatusNow();
+                scheduleFade();
             }
         });
+        if (longCmd > 0) {
+            b.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View v) {
+                    wakeUi();
+                    haptic(v, true);
+                    PoliceBridge.send(longCmd);
+                    lastStatusRaw = "";
+                    refreshStatusNow();
+                    scheduleFade();
+                    return true;
+                }
+            });
+        }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        if (smartBar.getChildCount() > 0) lp.leftMargin = dp(c, 4);
-        smartBar.addView(b, lp);
+        if (smartChipWrap.getChildCount() > 0) lp.leftMargin = dp(c, 4);
+        smartChipWrap.addView(b, lp);
     }
 
     private static void rebuildSmartBar(String mode) {
-        if (smartBar == null || appCtx == null || mode.equals(lastSmartMode)) return;
+        if (smartChipWrap == null || appCtx == null || mode.equals(lastSmartMode)) return;
         lastSmartMode = mode;
-        smartBar.removeAllViews();
+        smartChipWrap.removeAllViews();
         if ("LOCKER".equals(mode)) {
-            addSmartChip(appCtx, "Tủ Đồ / Vào Ca", 0xDD16A34A, -3);
-            addSmartChip(appCtx, "Menu", 0xDD1D4ED8, -2);
+            addSmartChip(appCtx, "Tủ Đồ / Vào Ca", 0xDD16A34A, PoliceBridge.CMD_INTERACT, 0, true);
+            addSmartChip(appCtx, "Menu", 0xDD1D4ED8, PoliceBridge.CMD_OPEN_MENU, 0, true);
         } else if ("GARAGE".equals(mode)) {
-            addSmartChip(appCtx, "Lấy Xe Tuần Tra", 0xDD16A34A, -3);
-            addSmartChip(appCtx, "Menu", 0xDD1D4ED8, -2);
+            addSmartChip(appCtx, "Lấy Xe Tuần Tra", 0xDD16A34A, PoliceBridge.CMD_INTERACT, 0, true);
+            addSmartChip(appCtx, "Menu", 0xDD1D4ED8, PoliceBridge.CMD_OPEN_MENU, 0, true);
         } else if ("CALLOUT".equals(mode)) {
-            addSmartChip(appCtx, "Nhận Vụ Việc", 0xDD16A34A, PoliceBridge.CMD_DISPATCH);
-            addSmartChip(appCtx, "Chi Viện", 0xDD7C3AED, -4);
-            addSmartChip(appCtx, "Menu", 0xDD1D4ED8, -2);
+            addSmartChip(appCtx, "✓ Nhận Vụ", 0xDD16A34A, PoliceBridge.CMD_DISPATCH, 0, false);
+            addSmartChip(appCtx, "✕ Bỏ Qua", 0xDDDC2626, PoliceBridge.CMD_BACK, 0, false);
         } else if ("ON_CAR".equals(mode)) {
-            addSmartChip(appCtx, "Dừng Xe", 0xDDB91C1C, PoliceBridge.CMD_PULLOVER);
-            addSmartChip(appCtx, "Đèn", 0xDDD97706, PoliceBridge.CMD_SIREN);
-            addSmartChip(appCtx, "Còi", 0xDD4338CA, PoliceBridge.CMD_DISPATCH);
-            addSmartChip(appCtx, "MDT", 0xDD0F766E, -5);
-            addSmartChip(appCtx, "Chi Viện", 0xDD7C3AED, -4);
+            addSmartChip(appCtx, "Dừng Xe", 0xDDB91C1C, PoliceBridge.CMD_PULLOVER, 0, false);
+            addSmartChip(appCtx, "Đèn · Còi", 0xDDD97706, PoliceBridge.CMD_SIREN, PoliceBridge.CMD_DISPATCH, false);
+            addSmartChip(appCtx, "MDT", 0xDD0F766E, PoliceBridge.CMD_MDT, 0, true);
+            addSmartChip(appCtx, "Chi Viện", 0xDD7C3AED, PoliceBridge.CMD_BACKUP_MENU, 0, true);
         } else if ("ON_FOOT".equals(mode)) {
-            addSmartChip(appCtx, "Tương Tác", 0xDD0369A1, -3);
-            addSmartChip(appCtx, "Dừng Xe", 0xDDD97706, PoliceBridge.CMD_SIREN);
-            addSmartChip(appCtx, "Chi Viện", 0xDD7C3AED, -4);
-            addSmartChip(appCtx, "Menu", 0xDD1D4ED8, -2);
+            addSmartChip(appCtx, "Tương Tác", 0xDD0369A1, PoliceBridge.CMD_INTERACT, 0, true);
+            addSmartChip(appCtx, "Dừng Xe", 0xDDD97706, PoliceBridge.CMD_SIREN, 0, true);
+            addSmartChip(appCtx, "Chi Viện", 0xDD7C3AED, PoliceBridge.CMD_BACKUP_MENU, 0, true);
         } else {
-            addSmartChip(appCtx, "Tương Tác", 0xDD0369A1, -3);
-            addSmartChip(appCtx, "Menu LSPD", 0xDD1D4ED8, -2);
+            addSmartChip(appCtx, "Tương Tác", 0xDD0369A1, PoliceBridge.CMD_INTERACT, 0, true);
+            addSmartChip(appCtx, "Menu LSPD", 0xDD1D4ED8, PoliceBridge.CMD_OPEN_MENU, 0, true);
         }
         try {
             if (wm != null && smartLp != null) {
@@ -297,45 +470,94 @@ public final class PoliceOverlay {
         } catch (Throwable ignored) {}
     }
 
-    private static void addRow(Context c, View... views) {
+    private static void addMiniRow(Context c, View... views) {
         LinearLayout row = new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rlp.bottomMargin = dp(c, 3.5f);
         for (int i = 0; i < views.length; i++) {
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(c, 29), 1f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(c, 30), 1f);
             if (i > 0) lp.leftMargin = dp(c, 3.5f);
             row.addView(views[i], lp);
         }
-        panelRoot.addView(row, rlp);
+        miniPad.addView(row, rlp);
     }
 
-    private static TextView makeBtn(Context c, String label, int bg, final int cmd) {
-        TextView b = new TextView(c);
+    private static TextView makePadBtn(Context c, String label, int bg, final int cmd, final boolean autoRepeat, final boolean longHide) {
+        final TextView b = new TextView(c);
         b.setText(label);
         b.setTextColor(Color.WHITE);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
         b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setSingleLine(true);
         b.setMaxLines(1);
         b.setIncludeFontPadding(false);
         b.setGravity(Gravity.CENTER);
         b.setBackground(pill(bg, 0x44FFFFFF, 0.6f, 7, c));
-        b.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                if (cmd == -1) togglePanel();
-                else if (cmd == -6) {
-                    smartHidden = !smartHidden;
-                    if (smartBar != null) smartBar.setVisibility(smartHidden ? View.GONE : View.VISIBLE);
-                } else {
-                    PoliceBridge.send(cmd);
-                    lastStatusRaw = "";
-                    refreshStatusNow();
+
+        if (autoRepeat) {
+            b.setOnTouchListener(new View.OnTouchListener() {
+                final Runnable rep = new Runnable() {
+                    @Override public void run() {
+                        haptic(b, false);
+                        PoliceBridge.send(cmd);
+                        MAIN.postDelayed(this, 150);
+                    }
+                };
+                @Override public boolean onTouch(View v, MotionEvent e) {
+                    int a = e.getActionMasked();
+                    if (a == MotionEvent.ACTION_DOWN) {
+                        wakeUi();
+                        haptic(v, false);
+                        PoliceBridge.send(cmd);
+                        MAIN.postDelayed(rep, 320);
+                        return true;
+                    } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                        MAIN.removeCallbacks(rep);
+                        return true;
+                    }
+                    return false;
                 }
+            });
+        } else {
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    wakeUi();
+                    haptic(v, false);
+                    if (cmd == -1) setMiniPadVisible(false);
+                    else {
+                        PoliceBridge.send(cmd);
+                        lastStatusRaw = "";
+                        refreshStatusNow();
+                    }
+                }
+            });
+            if (longHide) {
+                b.setOnLongClickListener(new View.OnLongClickListener() {
+                    @Override public boolean onLongClick(View v) {
+                        haptic(v, true);
+                        PoliceBridge.send(cmd);
+                        setMiniPadVisible(false);
+                        return true;
+                    }
+                });
             }
-        });
+        }
         return b;
+    }
+
+    private static void setMiniPadVisible(boolean show) {
+        if (miniPad == null) return;
+        miniPadOpen = show;
+        miniPad.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) {
+            wakeUi();
+            lastStatusRaw = "";
+            refreshStatusNow();
+        } else {
+            scheduleFade();
+        }
     }
 
     public static void toggleOrAttach(final Context ctx, final View anchor) {
@@ -353,18 +575,8 @@ public final class PoliceOverlay {
     public static void toggleOrAttach(final Context ctx) {
         if (!attached) attach(ctx);
         MAIN.postDelayed(new Runnable() {
-            @Override public void run() { if (attached) togglePanel(); }
+            @Override public void run() { if (attached) setMiniPadVisible(!miniPadOpen); }
         }, 120);
-    }
-
-    private static void togglePanel() {
-        if (panelRoot == null) return;
-        panelOpen = !panelOpen;
-        panelRoot.setVisibility(panelOpen ? View.VISIBLE : View.GONE);
-        if (panelOpen) {
-            lastStatusRaw = "";
-            refreshStatusNow();
-        }
     }
 
     private static void refreshStatusNow() {
@@ -383,10 +595,8 @@ public final class PoliceOverlay {
             badgeCodeTv.setText(on ? "10-8" : "10-7");
             badgeCodeTv.setTextColor(on ? 0xFF4ADE80 : 0xFFFFFFFF);
         }
-        if (statusTv != null && panelOpen) {
-            String line = (on ? "ĐANG TRỰC (10-8)" : "NGHỈ CA (10-7)") + (inVeh ? " · TRÊN XE" : " · ĐI BỘ");
-            if (hint.length() > 0) line += "\n" + hint;
-            statusTv.setText(line);
+        if (miniStatusTv != null && miniPadOpen) {
+            miniStatusTv.setText(on ? "10-8 · D-PAD" : "10-7 · D-PAD");
         }
 
         String mode;
@@ -414,12 +624,13 @@ public final class PoliceOverlay {
         MAIN.post(new Runnable() {
             @Override public void run() {
                 attached = false;
+                MAIN.removeCallbacksAndMessages(null);
                 try { if (wm != null && badgeRoot != null) wm.removeView(badgeRoot); } catch (Throwable ignored) {}
                 try { if (wm != null && smartBar != null) wm.removeView(smartBar); } catch (Throwable ignored) {}
-                try { if (wm != null && panelRoot != null) wm.removeView(panelRoot); } catch (Throwable ignored) {}
+                try { if (wm != null && miniPad != null) wm.removeView(miniPad); } catch (Throwable ignored) {}
                 badgeRoot = null;
                 smartBar = null;
-                panelRoot = null;
+                miniPad = null;
             }
         });
     }
