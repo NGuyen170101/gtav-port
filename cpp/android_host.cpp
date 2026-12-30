@@ -23,6 +23,7 @@
 #include "plugin.h"
 #include "extensions.h"
 #include "nativeCaller.h"
+#undef EV_NONE
 #include "api.h"
 #include "shvnx_hash_map.inc"
 
@@ -240,7 +241,7 @@ void DecayVirtualControls() {
 bool HostInvoke(uint64_t hash, void* rawCtx, uint32_t) {
     gLastHash = hash;
     auto* ctx = reinterpret_cast<ScriptHook::NativeContext*>(rawCtx);
-    if (!ctx) { gLastStatus = NativeCall_InvalidArgument; return false; }
+    if (!ctx) { gLastStatus = NativeCall_InvalidContext; return false; }
 
     auto cit = gCustomNatives.find(hash);
     if (cit != gCustomNatives.end() && cit->second) {
@@ -262,7 +263,7 @@ bool HostInvoke(uint64_t hash, void* rawCtx, uint32_t) {
     NativeFn fn = ResolveByHash(hash);
     if (!fn) {
         ctx->ClearResults();
-        gLastStatus = NativeCall_NotFound;
+        gLastStatus = NativeCall_NotInitialized;
         return false;
     }
 
