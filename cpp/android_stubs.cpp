@@ -2,7 +2,6 @@
 #include "dls_mem.h"
 #include "btnicons.h"
 
-int32_t DlsMemActiveRate() { return 0; }
 void DlsMemTick() {
     g_dlsMem.phase = 3;
     g_dlsMem.finished = true;
