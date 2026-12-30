@@ -31,7 +31,7 @@ public final class PoliceTrainerUi {
             lp.bottomMargin = Math.round(6 * d);
             btn.setLayoutParams(lp);
             btn.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { PoliceOverlay.toggleOrAttach(ctx); if (PoliceOverlay.lastError != null) btn.setText("ERR: " + PoliceOverlay.lastError); }
+                @Override public void onClick(View v) { PoliceOverlay.toggleOrAttach(ctx, page); if (PoliceOverlay.lastError != null) btn.setText("ERR: " + PoliceOverlay.lastError); }
             });
             page.addView(btn);
         } catch (Throwable ignored) {}

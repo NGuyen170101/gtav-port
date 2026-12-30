@@ -42,19 +42,29 @@ public final class PoliceOverlay {
     private static boolean badgeOnRight = false;
     public static volatile String lastError = null;
 
-    public static void attach(final Context ctx) {
+    private static WindowManager.LayoutParams savedSrcLp = null;
+
+    public static void attach(final Context ctx) { attach(ctx, null); }
+
+    public static void attach(final Context ctx, final WindowManager.LayoutParams srcLp) {
         if (ctx == null) return;
         appCtx = ctx;
+        if (srcLp != null) savedSrcLp = srcLp;
         MAIN.post(new Runnable() {
             @Override public void run() {
                 try {
                     if (badgeRoot != null) return;
                     wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
                     if (wm == null) return;
+                    lastError = null;
                     buildBadge(ctx);
                     buildPanel(ctx);
                     refreshStatusViews();
-                } catch (Throwable t) { lastError = t.getClass().getSimpleName() + ": " + t.getMessage(); }
+                } catch (Throwable t) {
+                    lastError = t.getClass().getSimpleName() + ": " + t.getMessage();
+                    badgeRoot = null;
+                    panelRoot = null;
+                }
             }
         });
     }
@@ -129,12 +139,13 @@ public final class PoliceOverlay {
         badgeLp = new WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            (savedSrcLp != null ? savedSrcLp.type : WindowManager.LayoutParams.TYPE_APPLICATION_PANEL),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         );
+        if (savedSrcLp != null) badgeLp.token = savedSrcLp.token;
         badgeLp.gravity = Gravity.TOP | Gravity.START;
         badgeLp.x = dp(ctx, 10);
         badgeLp.y = dp(ctx, 68);
@@ -332,12 +343,13 @@ public final class PoliceOverlay {
 
         panelLp = new WindowManager.LayoutParams(
             panelW, panelH,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            (savedSrcLp != null ? savedSrcLp.type : WindowManager.LayoutParams.TYPE_APPLICATION_PANEL),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         );
+        if (savedSrcLp != null) panelLp.token = savedSrcLp.token;
         panelLp.gravity = Gravity.TOP | Gravity.END;
         panelLp.x = dp(ctx, 10);
         panelLp.y = dp(ctx, 12);
