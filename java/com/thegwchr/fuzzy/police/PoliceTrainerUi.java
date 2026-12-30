@@ -15,7 +15,7 @@ public final class PoliceTrainerUi {
         if (ctx == null || page == null) return;
         try {
             float d = ctx.getResources().getDisplayMetrics().density;
-            final final TextView btn = new TextView(ctx);
+            final TextView btn = new TextView(ctx);
             btn.setText("★ MỞ / ĐÓNG MENU CẢNH SÁT LOS SANTOS");
             btn.setTextColor(Color.WHITE);
             btn.setTypeface(Typeface.DEFAULT_BOLD);
