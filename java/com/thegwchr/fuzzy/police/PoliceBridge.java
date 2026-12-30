@@ -31,6 +31,9 @@ public final class PoliceBridge {
     public static final int CMD_SET_DUTY_HWAY    = 28;
     public static final int CMD_SET_DUTY_SWAT    = 29;
     public static final int CMD_OFF_DUTY         = 30;
+    public static final int CMD_STEP_OUT         = 31;
+    public static final int CMD_KNEEL_SURRENDER  = 32;
+    public static final int CMD_CODE2_SIREN      = 33;
 
     private static volatile boolean loaded = false;
     private static volatile String loadErr = null;

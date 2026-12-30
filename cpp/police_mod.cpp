@@ -972,7 +972,25 @@ static void OnPoliceTick() {
 
         // Transport completion
         if (gState.waitingTransport && now >= gState.transportFinishSec) {
-            if (gState.suspectPed != 0 && N::DOES_ENTITY_EXIST(gState.suspectPed)) N::DELETE_PED(&gState.suspectPed);
+            if (N::HAS_MODEL_LOADED(Joaat("police")) && N::HAS_MODEL_LOADED(Joaat("s_m_y_cop_01"))) {
+                auto pPos = N::GET_ENTITY_COORDS(ped);
+                rage::Vector3 sp(pPos.x + 12.0f, pPos.y + 12.0f, pPos.z), rp;
+                if (N::GET_CLOSEST_VEHICLE_NODE(sp.x, sp.y, sp.z, &rp)) sp = rp;
+                int tv = N::CREATE_VEHICLE(Joaat("police"), sp.x, sp.y, sp.z + 0.5f, 0.0f);
+                int tc = N::CREATE_PED(6, Joaat("s_m_y_cop_01"), sp.x, sp.y, sp.z + 0.5f, 0.0f);
+                N::SET_PED_AS_COP(tc, 1); N::SET_VEHICLE_SIREN(tv, 1);
+                N::TASK_WARP_PED_INTO_VEHICLE(tc, tv, -1);
+                if (gState.suspectPed != 0 && N::DOES_ENTITY_EXIST(gState.suspectPed)) {
+                    N::TASK_WARP_PED_INTO_VEHICLE(gState.suspectPed, tv, 1);
+                }
+                N::TASK_VEHICLE_DRIVE_WANDER(tc, tv, 22.0f, 786603);
+                gState.supportEntities.push_back(tv);
+                gState.supportEntities.push_back(tc);
+                N::SET_MODEL_AS_NO_LONGER_NEEDED(Joaat("police"));
+                N::SET_MODEL_AS_NO_LONGER_NEEDED(Joaat("s_m_y_cop_01"));
+            } else if (gState.suspectPed != 0 && N::DOES_ENTITY_EXIST(gState.suspectPed)) {
+                N::DELETE_PED(&gState.suspectPed);
+            }
             gState.arrestCount++;
             AwardCashAndXp(1500, 1);
             CleanupCallout(false);

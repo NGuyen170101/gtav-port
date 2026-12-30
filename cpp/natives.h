@@ -212,6 +212,16 @@ inline void PLAY_SOUND_FRONTEND(const char* name, const char* set) { Invoke<void
 inline int STAT_GET_INT(uint32_t h, int* outVal) { return Invoke<int>("STAT_GET_INT", h, outVal, -1); }
 inline int STAT_SET_INT(uint32_t h, int val, int save = 1) { return Invoke<int>("STAT_SET_INT", h, val, save); }
 
+inline void REQUEST_ANIM_DICT(const char* d) { Invoke<void>("REQUEST_ANIM_DICT", d); }
+inline int HAS_ANIM_DICT_LOADED(const char* d) { return Invoke<int>("HAS_ANIM_DICT_LOADED", d); }
+inline void TASK_PLAY_ANIM(int p, const char* d, const char* n, float bi, float bo, int dur, int flg, float rate) {
+    Invoke<void>("TASK_PLAY_ANIM", p, d, n, bi, bo, dur, flg, rate, 0, 0, 0);
+}
+inline void SET_VEHICLE_HAS_MUTED_SIRENS(int v, int t) { Invoke<void>("SET_VEHICLE_HAS_MUTED_SIRENS", v, t); }
+inline void SET_VEHICLE_INDICATOR_LIGHTS(int v, int side, int t) { Invoke<void>("SET_VEHICLE_INDICATOR_LIGHTS", v, side, t); }
+inline void TASK_VEHICLE_DRIVE_TO_COORD(int p, int v, float x, float y, float z, float spd, uint32_t m, int style, float stopR) {
+    Invoke<void>("TASK_VEHICLE_DRIVE_TO_COORD", p, v, x, y, z, spd, 0, m, style, stopR, -1.0f);
+}
 inline void SHOW_NOTIFICATION(const char* text) {
     Invoke<void>("BEGIN_TEXT_COMMAND_THEFEED_POST", "STRING");
     Invoke<void>("ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME", text);

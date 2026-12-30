@@ -40,6 +40,7 @@ public final class PoliceOverlay {
     private static int activeTab = 0;
     private static boolean panelOpen = false;
     private static boolean badgeOnRight = false;
+    public static volatile String lastError = null;
 
     public static void attach(final Context ctx) {
         if (ctx == null) return;
@@ -53,7 +54,7 @@ public final class PoliceOverlay {
                     buildBadge(ctx);
                     buildPanel(ctx);
                     refreshStatusViews();
-                } catch (Throwable ignored) {}
+                } catch (Throwable t) { lastError = t.getClass().getSimpleName() + ": " + t.getMessage(); }
             }
         });
     }
@@ -63,16 +64,18 @@ public final class PoliceOverlay {
             @Override public void run() {
                 try {
                     if (wm != null && badgeRoot != null) wm.removeView(badgeRoot);
-                } catch (Throwable ignored) {}
+                } catch (Throwable t) { lastError = t.getClass().getSimpleName() + ": " + t.getMessage(); }
                 try {
                     if (wm != null && panelRoot != null) wm.removeView(panelRoot);
-                } catch (Throwable ignored) {}
+                } catch (Throwable t) { lastError = t.getClass().getSimpleName() + ": " + t.getMessage(); }
                 badgeRoot = null;
                 panelRoot = null;
                 panelOpen = false;
             }
         });
     }
+
+    public static void toggleOrAttach(final Context ctx) { if (panelRoot == null && ctx != null) { attach(ctx); MAIN.postDelayed(new Runnable() { @Override public void run() { togglePanel(); } }, 150); } else { togglePanel(); } }
 
     public static void togglePanel() {
         MAIN.post(new Runnable() {
@@ -154,7 +157,7 @@ public final class PoliceOverlay {
                         if (moved) {
                             badgeLp.x = startX + (badgeOnRight ? -dx : dx);
                             badgeLp.y = startY + dy;
-                            try { wm.updateViewLayout(badgeRoot, badgeLp); } catch (Throwable ignored) {}
+                            try { wm.updateViewLayout(badgeRoot, badgeLp); } catch (Throwable t) { lastError = t.getClass().getSimpleName() + ": " + t.getMessage(); }
                         }
                         return true;
                     case MotionEvent.ACTION_UP:
@@ -170,8 +173,8 @@ public final class PoliceOverlay {
 
     private static void buildPanel(final Context ctx) {
         DisplayMetrics dm = ctx.getResources().getDisplayMetrics();
-        int panelW = Math.min(dp(ctx, 328), Math.round(dm.widthPixels * 0.44f));
-        int panelH = Math.round(dm.heightPixels * 0.90f);
+        int scrW = Math.max(dm.widthPixels, dm.heightPixels); int scrH = Math.min(dm.widthPixels, dm.heightPixels); int panelW = Math.min(dp(ctx, 330), Math.round(scrW * 0.44f));
+        int panelH = Math.round(scrH * 0.90f);
 
         panelRoot = new LinearLayout(ctx);
         panelRoot.setOrientation(LinearLayout.VERTICAL);
@@ -399,7 +402,7 @@ public final class PoliceOverlay {
                     badgeOnRight = !badgeOnRight;
                     badgeLp.gravity = Gravity.TOP | (badgeOnRight ? Gravity.END : Gravity.START);
                     badgeLp.x = dp(appCtx, 10);
-                    try { wm.updateViewLayout(badgeRoot, badgeLp); } catch (Throwable ignored) {}
+                    try { wm.updateViewLayout(badgeRoot, badgeLp); } catch (Throwable t) { lastError = t.getClass().getSimpleName() + ": " + t.getMessage(); }
                 }
             });
             addCardItem("🧹", 0xFF7F1D1D, "Dọn sạch hiện trường", "Xóa chốt chặn, trực thăng, đinh chông & xe cũ", PoliceBridge.CMD_CLEAN_SCENE);

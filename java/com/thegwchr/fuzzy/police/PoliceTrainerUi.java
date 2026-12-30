@@ -15,7 +15,7 @@ public final class PoliceTrainerUi {
         if (ctx == null || page == null) return;
         try {
             float d = ctx.getResources().getDisplayMetrics().density;
-            TextView btn = new TextView(ctx);
+            final TextView btn = new TextView(ctx);
             btn.setText("★ MỞ / ĐÓNG MENU CẢNH SÁT LOS SANTOS");
             btn.setTextColor(Color.WHITE);
             btn.setTypeface(Typeface.DEFAULT_BOLD);
@@ -31,7 +31,7 @@ public final class PoliceTrainerUi {
             lp.bottomMargin = Math.round(6 * d);
             btn.setLayoutParams(lp);
             btn.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { PoliceOverlay.togglePanel(); }
+                @Override public void onClick(View v) { PoliceOverlay.toggleOrAttach(ctx); if (PoliceOverlay.lastError != null) btn.setText("ERR: " + PoliceOverlay.lastError); }
             });
             page.addView(btn);
         } catch (Throwable ignored) {}
