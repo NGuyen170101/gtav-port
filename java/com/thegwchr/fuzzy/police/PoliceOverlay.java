@@ -423,6 +423,8 @@ public final class PoliceOverlay {
         } else if (activeTab == 3) {
             addSectionHeader("› SỰ NGHIỆP & PHƯƠNG TIỆN");
             addCardItem("🚓", 0xFF1D4ED8, "Đổi xe tuần tra", "Xoay vòng: Police3 · Mô tô · FBI · Riot · Sheriff2", PoliceBridge.CMD_CYCLE_CAR);
+        addCardItem("🚨", 0xFFDC2626, "Đổi nhịp còi ELS (5 chế độ)", "Tắt · Code 2 · Wail · Yelp · Priority", PoliceBridge.CMD_CODE2_SIREN);
+        addCardItem("📯", 0xFFD97706, "Bấm còi hơi (Airhorn)", "Phát còi hơi cảnh sát mở đường / dừng xe", PoliceBridge.CMD_AIRHORN);
             addCardItem("🔧", 0xFF0F766E, "Sửa xe & Nạp giáp 100%", "Sửa nguyên trạng xe đang lái & đầy giáp", PoliceBridge.CMD_FIX_CAR);
             addCardItem("🔄", 0xFF334155, "Làm mới hồ sơ sự nghiệp", "Cập nhật cấp bậc, số vụ bắt & biên bản", 0);
         } else {

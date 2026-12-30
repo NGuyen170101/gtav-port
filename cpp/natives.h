@@ -227,4 +227,10 @@ inline void SHOW_NOTIFICATION(const char* text) {
     Invoke<void>("ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME", text);
     Invoke<int>("END_TEXT_COMMAND_THEFEED_POST_TICKER", 0, 1);
 }
+inline int DOES_BLIP_EXIST(int b) { return Invoke<int>("DOES_BLIP_EXIST", b); }
+inline int GET_BLIP_FROM_ENTITY(int e) { return Invoke<int>("GET_BLIP_FROM_ENTITY", e); }
+inline int GET_SOUND_ID() { return Invoke<int>("GET_SOUND_ID"); }
+inline void STOP_SOUND(int id) { Invoke<void>("STOP_SOUND", id); }
+inline void RELEASE_SOUND_ID(int id) { Invoke<void>("RELEASE_SOUND_ID", id); }
+inline void PLAY_SOUND_FROM_ENTITY(int id, const char* name, int ent, const char* set) { Invoke<void>("PLAY_SOUND_FROM_ENTITY", id, name, ent, set, 0, 0); }
 } // namespace N

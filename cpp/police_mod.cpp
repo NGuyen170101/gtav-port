@@ -56,7 +56,7 @@ enum PoliceCmd : int {
     CMD_OFF_DUTY         = 30,
     CMD_STEP_OUT         = 31,
     CMD_KNEEL_SURRENDER  = 32,
-    CMD_CODE2_SIREN      = 33
+    CMD_CODE2_SIREN      = 33, CMD_AIRHORN = 34
 };
 
 static const char* kPatrolCars[] = { "police3", "policeb", "fbi", "riot", "sheriff2" };
@@ -136,6 +136,10 @@ struct PoliceState {
     bool isTrafficStop = false;
     bool suspectCuffed = false;
     bool code2Silent = false;
+    int    sirenMode = 0;
+    int    sirenSoundId = -1;
+    int    airhornSoundId = -1;
+    double airhornStopSec = 0.0;
     int  suspectBac = 0;
     int  suspectNameIdx = 0;
     bool suspectInPatrolCar = false;
@@ -207,15 +211,49 @@ static bool HasActiveCase() {
            (gState.suspectPed != 0 && N::DOES_ENTITY_EXIST(gState.suspectPed));
 }
 
-static void CleanupCallout(bool notify) {
-    if (gState.suspectBlip != 0) { N::REMOVE_BLIP(&gState.suspectBlip); gState.suspectBlip = 0; }
-    if (gState.hostageBlip != 0) { N::REMOVE_BLIP(&gState.hostageBlip); gState.hostageBlip = 0; }
-    if (gState.stationBlip != 0) { N::REMOVE_BLIP(&gState.stationBlip); gState.stationBlip = 0; }
+static void SafeRemoveBlip(int& b) {
+    if (b != 0) {
+        N::SET_BLIP_ROUTE(b, 0);
+        if (N::DOES_BLIP_EXIST(b)) N::REMOVE_BLIP(&b);
+        b = 0;
+    }
+}
 
-    ReleaseEntity(gState.suspectPed);
-    ReleaseEntity(gState.suspectPed2);
-    ReleaseEntity(gState.suspectPed3);
-    ReleaseEntity(gState.hostagePed);
+static void ForceDeletePed(int& p) {
+    if (p != 0) {
+        if (N::DOES_ENTITY_EXIST(p)) {
+            int eb = N::GET_BLIP_FROM_ENTITY(p);
+            if (eb != 0) { N::SET_BLIP_ROUTE(eb, 0); N::REMOVE_BLIP(&eb); }
+            N::SET_ENTITY_AS_MISSION_ENTITY(p, 1, 1);
+            N::CLEAR_PED_TASKS_IMMEDIATELY(p);
+            N::DELETE_PED(&p);
+        }
+        p = 0;
+    }
+}
+
+static void CleanupCallout(bool notify, bool keepPrimaryInTransport = false) {
+    SafeRemoveBlip(gState.suspectBlip);
+    SafeRemoveBlip(gState.hostageBlip);
+    SafeRemoveBlip(gState.stationBlip);
+
+    if (keepPrimaryInTransport) {
+        if (gState.suspectPed != 0 && N::DOES_ENTITY_EXIST(gState.suspectPed)) {
+            int eb = N::GET_BLIP_FROM_ENTITY(gState.suspectPed);
+            if (eb != 0) { N::SET_BLIP_ROUTE(eb, 0); N::REMOVE_BLIP(&eb); }
+        }
+        ReleaseEntity(gState.suspectPed);
+    } else {
+        ForceDeletePed(gState.suspectPed);
+    }
+    ForceDeletePed(gState.suspectPed2);
+    ForceDeletePed(gState.suspectPed3);
+    ForceDeletePed(gState.hostagePed);
+
+    if (gState.suspectVeh != 0 && N::DOES_ENTITY_EXIST(gState.suspectVeh)) {
+        int eb = N::GET_BLIP_FROM_ENTITY(gState.suspectVeh);
+        if (eb != 0) { N::SET_BLIP_ROUTE(eb, 0); N::REMOVE_BLIP(&eb); }
+    }
     ReleaseEntity(gState.suspectVeh);
     ReleaseEntity(gState.suspectVeh2);
 
@@ -225,7 +263,7 @@ static void CleanupCallout(bool notify) {
     gState.waitingCalloutSpawn = false;
     gState.waitingTransport = false;
     gState.waitingTowFinish = false;
-    gState.nextAutoCalloutSec = NowSec() + 90.0; // Full 90s real-time cooldown
+    gState.nextAutoCalloutSec = NowSec() + 90.0;
     if (notify) {
         SetMsg("Da dong vu an & don hien truong.", "~b~[LSPD]~s~ Da dong vu an hien tai.");
     }
@@ -384,11 +422,50 @@ static void HandleCommand(int cmd) {
             int cv = N::GET_VEHICLE_PED_IS_IN(ped, 0);
             if (cv == 0) cv = gState.patrolCar;
             if (cv == 0 || !N::DOES_ENTITY_EXIST(cv)) { SetMsg("Ban can o gan hoac trong xe tuan tra."); break; }
-            gState.code2Silent = !gState.code2Silent;
-            N::SET_VEHICLE_SIREN(cv, 1);
-            N::SET_VEHICLE_HAS_MUTED_SIRENS(cv, gState.code2Silent ? 1 : 0);
-            SetMsg(gState.code2Silent ? "CODE 2: Den chop im lang (tat coi hu)" : "CODE 3: Bat day du Den + Coi hu khan cap",
-                   gState.code2Silent ? "~b~[CODE 2]~s~ Den chop im lang." : "~r~[CODE 3]~s~ Bat den + coi hu khan cap!");
+            if (gState.sirenSoundId != -1) {
+                N::STOP_SOUND(gState.sirenSoundId);
+                N::RELEASE_SOUND_ID(gState.sirenSoundId);
+                gState.sirenSoundId = -1;
+            }
+            gState.sirenMode = (gState.sirenMode + 1) % 5;
+            if (gState.sirenMode == 0) {
+                N::SET_VEHICLE_SIREN(cv, 0);
+                N::SET_VEHICLE_HAS_MUTED_SIRENS(cv, 0);
+                SetMsg("COI ELS: TAT DEN & COI", "~w~[ELS]~s~ Da tat den & coi.");
+            } else if (gState.sirenMode == 1) {
+                N::SET_VEHICLE_SIREN(cv, 1);
+                N::SET_VEHICLE_HAS_MUTED_SIRENS(cv, 1);
+                SetMsg("COI ELS: CODE 2 (Chi nhay den)", "~b~[ELS CODE 2]~s~ Chi nhay den, tat tieng coi.");
+            } else {
+                N::SET_VEHICLE_SIREN(cv, 1);
+                N::SET_VEHICLE_HAS_MUTED_SIRENS(cv, 1);
+                gState.sirenSoundId = N::GET_SOUND_ID();
+                const char* snd = (gState.sirenMode == 2) ? "VEHICLES_HORNS_SIREN_1"
+                                : (gState.sirenMode == 3) ? "VEHICLES_HORNS_SIREN_2"
+                                : "VEHICLES_HORNS_POLICE_WARNING";
+                N::PLAY_SOUND_FROM_ENTITY(gState.sirenSoundId, snd, cv, nullptr);
+                const char* lbl = (gState.sirenMode == 2) ? "CODE 3 - WAIL (Hu dai)"
+                                : (gState.sirenMode == 3) ? "CODE 3 - YELP (Hu nhanh)"
+                                : "CODE 3 - PRIORITY (Vuot nga tu)";
+                char msg[96];
+                std::snprintf(msg, sizeof(msg), "COI ELS: %s", lbl);
+                SetMsg(msg, msg);
+            }
+            break;
+        }
+        case CMD_AIRHORN: {
+            int cv = N::GET_VEHICLE_PED_IS_IN(ped, 0);
+            if (cv == 0) cv = gState.patrolCar;
+            if (cv == 0 || !N::DOES_ENTITY_EXIST(cv)) { SetMsg("Ban can o gan hoac trong xe tuan tra."); break; }
+            if (gState.airhornSoundId != -1) {
+                N::STOP_SOUND(gState.airhornSoundId);
+                N::RELEASE_SOUND_ID(gState.airhornSoundId);
+                gState.airhornSoundId = -1;
+            }
+            gState.airhornSoundId = N::GET_SOUND_ID();
+            N::PLAY_SOUND_FROM_ENTITY(gState.airhornSoundId, "SIRENS_AIRHORN", cv, nullptr);
+            gState.airhornStopSec = NowSec() + 1.2;
+            SetMsg("COI HOI (AIRHORN)!", "~y~[AIRHORN]~s~ Coi hoi mo duong!");
             break;
         }
         case CMD_TOGGLE_DUTY: {
@@ -960,6 +1037,16 @@ static void OnPoliceTick() {
                 }
             }
 
+            auto MarkMission = [](int e) {
+                if (e != 0 && N::DOES_ENTITY_EXIST(e)) N::SET_ENTITY_AS_MISSION_ENTITY(e, 1, 1);
+            };
+            MarkMission(gState.suspectPed);
+            MarkMission(gState.suspectPed2);
+            MarkMission(gState.suspectPed3);
+            MarkMission(gState.hostagePed);
+            MarkMission(gState.suspectVeh);
+            MarkMission(gState.suspectVeh2);
+            SafeRemoveBlip(gState.suspectBlip);
             gState.suspectBlip = N::ADD_BLIP_FOR_ENTITY(gState.suspectPed);
             N::SET_BLIP_COLOUR(gState.suspectBlip, 1);
             N::SET_BLIP_ROUTE(gState.suspectBlip, 1);
@@ -1017,6 +1104,12 @@ static void OnPoliceTick() {
     if (now - gState.lastCheckSec >= 0.35) {
         gState.lastCheckSec = now;
 
+        if (gState.airhornSoundId != -1 && now >= gState.airhornStopSec) {
+            N::STOP_SOUND(gState.airhornSoundId);
+            N::RELEASE_SOUND_ID(gState.airhornSoundId);
+            gState.airhornSoundId = -1;
+        }
+
         // Spike Strip check
         if (gState.spikeObj != 0 && !gState.spikePopped &&
             gState.suspectVeh != 0 && N::DOES_ENTITY_EXIST(gState.suspectVeh)) {
@@ -1069,7 +1162,7 @@ static void OnPoliceTick() {
             }
             gState.arrestCount++;
             AwardCashAndXp(1500, 1);
-            CleanupCallout(false);
+            CleanupCallout(false, true);
             SetMsg("Xe ap giai da dua nghi pham ve don! (+$1,500)", "~g~[TRANSPORT]~s~ Ban giao thanh cong (+$1,500)!");
         }
 
