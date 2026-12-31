@@ -60,7 +60,7 @@ inline Vector3 GetCoords(int32_t ent) {
 inline Vector3 GetForward(int32_t ent) {
     ScriptHook::NativeContext c;
     c.Push(ent);
-    if (!InvokeName("GET_ENTITY_FORWARD_VECTOR", c)) Vector3 v{}; v.x = 1.f; return v;
+    if (!InvokeName("GET_ENTITY_FORWARD_VECTOR", c)) { Vector3 v{}; v.x = 1.f; return v; }
     return c.GetResult<Vector3>();
 }
 
