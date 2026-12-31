@@ -417,7 +417,7 @@ struct Engine {
                 InvokeName("TASK_VEHICLE_DRIVE_WANDER", cd);
             }
             SetAlert("[Su kien] Phat hien nhom dua xe trai phep!");
-        } else {
+        } else if (eventType == 9) {
             // 10. Xe boc thep cho tien
             int32_t van = SpawnVeh(models[0], x, y, z + 0.3f, h);
             int32_t g1 = van ? SpawnPedInVeh(van, 6, models[1], -1) : 0;
@@ -434,6 +434,96 @@ struct Engine {
                 GiveWeapon(g2, Joaat("WEAPON_PUMPSHOTGUN"), 40);
             }
             SetAlert("[Su kien] Xe boc thep cho tien dang di ngang qua!");
+        } else if (eventType == 10) {
+            // 11. Xe chay + Xe cuu hoa 114 (#81)
+            int32_t car = SpawnVeh(models[0], x, y, z + 0.25f, h);
+            int32_t ftrk = SpawnVeh(models[1], x - fx * 8.5f, y - fy * 8.5f, z + 0.3f, h);
+            int32_t fm = SpawnPed(6, models[2], x - fx * 3.5f + rx * 2.5f, y - fy * 3.5f + ry * 2.5f, z, h);
+            if (car) {
+                entities.push_back(car);
+                blips.push_back(AddBlip(car, 436, 1));
+                ScriptHook::NativeContext fi; fi.Push(car); InvokeName("START_ENTITY_FIRE", fi);
+                ScriptHook::NativeContext eh; eh.Push(car); eh.Push(120.0f); InvokeName("SET_VEHICLE_ENGINE_HEALTH", eh);
+            }
+            if (ftrk) {
+                entities.push_back(ftrk);
+                ScriptHook::NativeContext sr; sr.Push(ftrk); sr.Push(1); InvokeName("SET_VEHICLE_SIREN", sr);
+            }
+            if (fm) {
+                entities.push_back(fm);
+                GiveWeapon(fm, Joaat("WEAPON_FIREEXTINGUISHER"), 1000);
+                ScriptHook::NativeContext sc; sc.Push(fm); sc.PushRaw(reinterpret_cast<uintptr_t>("WORLD_HUMAN_CLIPBOARD")); sc.Push(0); sc.Push(1);
+                InvokeName("TASK_START_SCENARIO_IN_PLACE", sc);
+            }
+            SetAlert("[Su kien] Xe boc chay ben duong - Luc luong 114 dang xu ly!");
+        } else if (eventType == 11) {
+            // 12. Nguoi dan ngat xiu can cap cuu 115 (#81)
+            int32_t vic = SpawnPed(4, models[0], x + rx * 3.2f, y + ry * 3.2f, z, h);
+            int32_t bys = SpawnPed(5, models[1], x + rx * 4.5f, y + ry * 4.5f, z, h + 160.0f);
+            if (vic) {
+                entities.push_back(vic);
+                blips.push_back(AddBlip(vic, 153, 1));
+                ScriptHook::NativeContext hp; hp.Push(vic); hp.Push(115); InvokeName("SET_ENTITY_HEALTH", hp);
+                ScriptHook::NativeContext rg; rg.Push(vic); rg.Push(20000); rg.Push(20000); rg.Push(0); rg.Push(1); rg.Push(1); rg.Push(0);
+                InvokeName("SET_PED_TO_RAGDOLL", rg);
+            }
+            if (bys) {
+                entities.push_back(bys);
+                ScriptHook::NativeContext sc; sc.Push(bys); sc.PushRaw(reinterpret_cast<uintptr_t>("WORLD_HUMAN_STAND_MOBILE")); sc.Push(0); sc.Push(1);
+                InvokeName("TASK_START_SCENARIO_IN_PLACE", sc);
+            }
+            SetAlert("[Su kien] Nguoi dan bi ngat ben le duong - Can ho tro 115!");
+        } else if (eventType == 12) {
+            // 13. Cuop giat tren via he (#81)
+            int32_t vic = SpawnPed(5, models[0], x + rx * 3.5f, y + ry * 3.5f, z, h);
+            int32_t thf = SpawnPed(26, models[1], x + rx * 4.5f + fx * 2.0f, y + ry * 4.5f + fy * 2.0f, z, h);
+            if (vic) {
+                entities.push_back(vic);
+                ScriptHook::NativeContext hu; hu.Push(vic); hu.Push(10000); hu.Push(thf ? thf : GetInt0("PLAYER_PED_ID")); hu.Push(-1); hu.Push(0);
+                InvokeName("TASK_HANDS_UP", hu);
+            }
+            if (thf) {
+                entities.push_back(thf);
+                blips.push_back(AddBlip(thf, 1, 1));
+                ScriptHook::NativeContext fl; fl.Push(thf); fl.Push(vic ? vic : GetInt0("PLAYER_PED_ID")); fl.Push(180.0f); fl.Push(-1); fl.Push(0); fl.Push(0);
+                InvokeName("TASK_SMART_FLEE_PED", fl);
+            }
+            SetAlert("[Su kien] Phat hien ten cuop giat dang bo chay tren via he!");
+        } else {
+            // 14. Chot kiem tra giao thong CSGT (#81)
+            int32_t c1 = SpawnVeh(models[0], x + rx * 2.2f, y + ry * 2.2f, z + 0.25f, h + 25.0f);
+            int32_t c2 = SpawnVeh(models[1], x - rx * 2.2f, y - ry * 2.2f, z + 0.25f, h - 25.0f);
+            int32_t o1 = SpawnPed(6, models[2], x + rx * 3.8f + fx * 2.0f, y + ry * 3.8f + fy * 2.0f, z, h + 180.0f);
+            int32_t o2 = SpawnPed(6, models[2], x - rx * 3.8f + fx * 2.0f, y - ry * 3.8f + fy * 2.0f, z, h + 180.0f);
+            if (c1) {
+                entities.push_back(c1);
+                blips.push_back(AddBlip(c1, 60, 3));
+                ScriptHook::NativeContext sr; sr.Push(c1); sr.Push(1); InvokeName("SET_VEHICLE_SIREN", sr);
+            }
+            if (c2) {
+                entities.push_back(c2);
+                ScriptHook::NativeContext sr; sr.Push(c2); sr.Push(1); InvokeName("SET_VEHICLE_SIREN", sr);
+            }
+            for (int k = -1; k <= 1; ++k) {
+                ScriptHook::NativeContext co;
+                co.Push(models[3]); co.Push(x + rx * (k * 2.0f) + fx * 4.5f); co.Push(y + ry * (k * 2.0f) + fy * 4.5f); co.Push(z);
+                co.Push(0); co.Push(0); co.Push(0);
+                if (InvokeName("CREATE_OBJECT", co)) {
+                    int32_t obj = co.GetResult<int32_t>();
+                    if (obj) entities.push_back(obj);
+                }
+            }
+            if (o1) {
+                entities.push_back(o1);
+                ScriptHook::NativeContext sc; sc.Push(o1); sc.PushRaw(reinterpret_cast<uintptr_t>("WORLD_HUMAN_COP_IDLES")); sc.Push(0); sc.Push(1);
+                InvokeName("TASK_START_SCENARIO_IN_PLACE", sc);
+            }
+            if (o2) {
+                entities.push_back(o2);
+                ScriptHook::NativeContext sc; sc.Push(o2); sc.PushRaw(reinterpret_cast<uintptr_t>("WORLD_HUMAN_COP_IDLES")); sc.Push(0); sc.Push(1);
+                InvokeName("TASK_START_SCENARIO_IN_PLACE", sc);
+            }
+            SetAlert("[Su kien] Chot kiem tra giao thong CSGT phia truoc!");
         }
 
         for (uint32_t m : models) ReleaseModel(m);
@@ -491,8 +581,8 @@ struct Engine {
             uint32_t hu = static_cast<uint32_t>(hdgSlot);
             std::memcpy(&heading, &hu, sizeof(float));
 
-            eventType = static_cast<int>(NextRand() % 10u);
-            if (eventType == lastEventType) eventType = (eventType + 1) % 10;
+            eventType = static_cast<int>(NextRand() % 14u);
+            if (eventType == lastEventType) eventType = (eventType + 1) % 14;
             lastEventType = eventType;
 
             models.clear();
@@ -506,7 +596,11 @@ struct Engine {
                 case 6: models = { Joaat("blista"), Joaat("a_m_m_business_01") }; break;
                 case 7: models = { Joaat("ambulance"), Joaat("s_m_m_paramedic_01"), Joaat("a_m_y_hipster_01") }; break;
                 case 8: models = { Joaat("comet2"), Joaat("elegy2"), Joaat("a_m_y_stbla_01"), Joaat("a_m_y_stwhi_01") }; break;
-                default: models = { Joaat("stockade"), Joaat("s_m_m_armoured_01") }; break;
+                case 9: models = { Joaat("stockade"), Joaat("s_m_m_armoured_01") }; break;
+                case 10: models = { Joaat("primo"), Joaat("firetruk"), Joaat("s_m_y_fireman_01") }; break;
+                case 11: models = { Joaat("a_m_y_hipster_01"), Joaat("a_f_y_hipster_01") }; break;
+                case 12: models = { Joaat("a_f_y_business_01"), Joaat("g_m_y_mexgoon_01") }; break;
+                default: models = { Joaat("police"), Joaat("police3"), Joaat("s_m_y_cop_01"), Joaat("prop_roadcone02a") }; break;
             }
             for (uint32_t m : models) ReqModel(m);
             st = ST_LOADING;

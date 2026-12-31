@@ -455,6 +455,7 @@ void PluginFiberEntry() {
 }
 
 #include "ambient_events.h"
+#include "realism_suite.h"
 
 void StepLspdnxFrame() {
     if (gInFiber || gFiberExited) return;
@@ -464,6 +465,7 @@ void StepLspdnxFrame() {
 
     if ((curFrame & 15) == 0) UpdatePlayerVehicleFlag();
     AmbientEvents::gAmbient.Step(curFrame);
+    RealismSuite::gRealism.Step(curFrame);
 
     if (gPendingDutyToggle.exchange(0) == 1 && gCustomNatives.count(LxApi::IS_ON_DUTY) && gCustomNatives.count(LxApi::SET_DUTY)) {
         ScriptHook::NativeContext c1;
@@ -571,6 +573,10 @@ extern "C" {
 
 JNIEXPORT void JNICALL Java_com_thegwchr_fuzzy_police_PoliceBridge_nativeCommand(JNIEnv*, jclass, jint cmd) {
     if (!gReady.load()) InitEngine();
+    if (cmd >= 20 && cmd <= 39) {
+        RealismSuite::gRealism.PushCmd(cmd);
+        return;
+    }
     static double lastCmdMs = 0.0;
     double now = NowMs();
     if (now - lastCmdMs < 140.0) return;
@@ -619,14 +625,17 @@ JNIEXPORT jstring JNICALL Java_com_thegwchr_fuzzy_police_PoliceBridge_nativeGetS
         std::lock_guard<std::mutex> lk(gHintMtx);
         if (NowMs() - gLastHintMs < 1200.0) hint = gLastHint;
     }
-    char buf[384];
-    snprintf(buf, sizeof(buf),
-             "LSPDNX|Duty:%s|Veh:%d|N:%zu|F:%llu|H:%s",
-             onDuty ? "ON" : "OFF",
-             gInVehicle.load() ? 1 : 0,
-             gNameToFn.size(),
-             static_cast<unsigned long long>(gPluginFrames.load()),
-             hint.c_str());
+    char buf[768];
+    int n = snprintf(buf, sizeof(buf),
+                     "LSPDNX|Duty:%s|Veh:%d|N:%zu|F:%llu|H:%s",
+                     onDuty ? "ON" : "OFF",
+                     gInVehicle.load() ? 1 : 0,
+                     gNameToFn.size(),
+                     static_cast<unsigned long long>(gPluginFrames.load()),
+                     hint.c_str());
+    if (n > 0 && static_cast<size_t>(n) < sizeof(buf)) {
+        RealismSuite::gRealism.AppendStatus(buf + n, sizeof(buf) - static_cast<size_t>(n));
+    }
     return env->NewStringUTF(buf);
 }
 

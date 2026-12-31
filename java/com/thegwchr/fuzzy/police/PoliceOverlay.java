@@ -52,14 +52,34 @@ public final class PoliceOverlay {
     private static String lastStatusRaw = "";
     private static boolean smartHidden = false;
     private static boolean miniPadOpen = false;
+    private static boolean realPanelOpen = false;
+    private static boolean lastInVeh = false;
     private static boolean attached = false;
+
+    // 5) Remade Sleek Holo Vehicle HUD (#18 + #20)
+    private static LinearLayout holoRoot;
+    private static WindowManager.LayoutParams holoLp;
+    private static TextView holoLeftTv, holoRightTv, holoSpeedTv, holoGearTv;
+    private static TextView holoCcTv, holoEngTv, holoFuelPctTv, holoCamTv;
+    private static View holoFuelFill;
+    private static int holoTrackPx = 112;
+
+    // 6) Compact Realism Suite Panel ("Thuc Te")
+    private static LinearLayout realPanel;
+    private static WindowManager.LayoutParams realPanelLp;
+    private static TextView realHeaderTv;
+    private static TextView btnRefuel, btnCamLock, btnCamAngle, btnBlackout;
+
+    // News Flash dedup (#92)
+    private static String lastNewsRaw = "";
+    private static long lastNewsMs = 0L;
 
     private static long lastBadgeTapMs = 0L;
     private static Runnable pendingSingleTap;
 
     private static final Runnable FADE_TASK = new Runnable() {
         @Override public void run() {
-            if (!attached || miniPadOpen) return;
+            if (!attached || miniPadOpen || realPanelOpen) return;
             if (badgeRoot != null) badgeRoot.animate().alpha(0.38f).setDuration(300).start();
             if (smartBar != null && !smartHidden) smartBar.animate().alpha(0.38f).setDuration(300).start();
         }
@@ -118,7 +138,7 @@ public final class PoliceOverlay {
 
     private static void scheduleFade() {
         MAIN.removeCallbacks(FADE_TASK);
-        if (!miniPadOpen) MAIN.postDelayed(FADE_TASK, 4500);
+        if (!miniPadOpen && !realPanelOpen) MAIN.postDelayed(FADE_TASK, 4500);
     }
 
     public static void attach(final Context ctx, final WindowManager.LayoutParams srcLp) {
@@ -303,6 +323,12 @@ public final class PoliceOverlay {
                     miniPadLp.y = sp != null ? sp.getInt("pad_y", dp(ctx, 10)) : dp(ctx, 10);
                     setupMiniPadDrag(hdr);
                     wm.addView(miniPad, applySrcWindow(miniPadLp));
+
+                    // 5) Remade Sleek Holo Vehicle HUD (#18 + #20)
+                    buildHoloHud(ctx, sp);
+
+                    // 6) Compact Realism Suite Panel
+                    buildRealismPanel(ctx, sp);
 
                     attached = true;
                     lastError = null;
@@ -604,6 +630,7 @@ public final class PoliceOverlay {
             addSmartChip(appCtx, "Tương Tác", 0xDD0369A1, PoliceBridge.CMD_INTERACT, 0, true);
             addSmartChip(appCtx, "Menu LSPD", 0xDD1D4ED8, PoliceBridge.CMD_OPEN_MENU, 0, true);
         }
+        addRealismToggleChip(appCtx);
         try {
             if (wm != null && smartLp != null) {
                 smartLp.width = WindowManager.LayoutParams.WRAP_CONTENT;
@@ -722,17 +749,478 @@ public final class PoliceOverlay {
         }, 120);
     }
 
+    private static void addRealismToggleChip(Context c) {
+        TextView b = new TextView(c);
+        b.setText("⚙ Thực Tế");
+        b.setTextColor(0xFFE0F2FE);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setSingleLine(true);
+        b.setMaxLines(1);
+        b.setIncludeFontPadding(false);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(c, 8), dp(c, 4), dp(c, 8), dp(c, 4));
+        b.setBackground(pill(0xDD0E7490, 0x8838BDF8, 0.7f, 11, c));
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                wakeUi();
+                haptic(v, false);
+                setRealPanelVisible(!realPanelOpen);
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (smartChipWrap.getChildCount() > 0) lp.leftMargin = dp(c, 4);
+        smartChipWrap.addView(b, lp);
+    }
+
+    private static void setRealPanelVisible(boolean show) {
+        if (realPanel == null) return;
+        realPanelOpen = show;
+        realPanel.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) {
+            wakeUi();
+            lastStatusRaw = "";
+            refreshStatusNow();
+        } else {
+            scheduleFade();
+        }
+    }
+
+    private static void buildHoloHud(Context ctx, SharedPreferences sp) {
+        holoTrackPx = dp(ctx, 114);
+        holoRoot = new LinearLayout(ctx);
+        holoRoot.setOrientation(LinearLayout.VERTICAL);
+        holoRoot.setPadding(dp(ctx, 9), dp(ctx, 6), dp(ctx, 9), dp(ctx, 6));
+        holoRoot.setBackground(pill(0xCC060D1A, 0x8838BDF8, 1.0f, 15, ctx));
+        holoRoot.setVisibility(View.GONE);
+
+        // Top Row: ◀ | 000 km/h | D1 | ▶ | CC | ENG
+        LinearLayout top = new LinearLayout(ctx);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+
+        holoLeftTv = new TextView(ctx);
+        holoLeftTv.setText("◀");
+        holoLeftTv.setTextColor(0x4464748B);
+        holoLeftTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        holoLeftTv.setPadding(0, 0, dp(ctx, 5), 0);
+        top.addView(holoLeftTv);
+
+        holoSpeedTv = new TextView(ctx);
+        holoSpeedTv.setText("0");
+        holoSpeedTv.setTextColor(0xFFF8FAFC);
+        holoSpeedTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f);
+        holoSpeedTv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        holoSpeedTv.setIncludeFontPadding(false);
+        top.addView(holoSpeedTv);
+
+        TextView unitTv = new TextView(ctx);
+        unitTv.setText(" km/h");
+        unitTv.setTextColor(0xFF7DD3FC);
+        unitTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f);
+        unitTv.setTypeface(Typeface.DEFAULT_BOLD);
+        unitTv.setPadding(dp(ctx, 2), dp(ctx, 4), dp(ctx, 5), 0);
+        top.addView(unitTv);
+
+        holoGearTv = new TextView(ctx);
+        holoGearTv.setText("N");
+        holoGearTv.setTextColor(0xFF38BDF8);
+        holoGearTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+        holoGearTv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        holoGearTv.setPadding(dp(ctx, 5), dp(ctx, 1), dp(ctx, 5), dp(ctx, 1));
+        holoGearTv.setBackground(pill(0x880F172A, 0x6638BDF8, 0.7f, 6, ctx));
+        top.addView(holoGearTv);
+
+        holoRightTv = new TextView(ctx);
+        holoRightTv.setText("▶");
+        holoRightTv.setTextColor(0x4464748B);
+        holoRightTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        holoRightTv.setPadding(dp(ctx, 5), 0, dp(ctx, 4), 0);
+        top.addView(holoRightTv);
+
+        holoCcTv = new TextView(ctx);
+        holoCcTv.setText("CC");
+        holoCcTv.setTextColor(0xFF06B6D4);
+        holoCcTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f);
+        holoCcTv.setTypeface(Typeface.DEFAULT_BOLD);
+        holoCcTv.setPadding(dp(ctx, 4), dp(ctx, 1), dp(ctx, 4), dp(ctx, 1));
+        holoCcTv.setBackground(pill(0x66083344, 0xAA22D3EE, 0.7f, 5, ctx));
+        holoCcTv.setVisibility(View.GONE);
+        LinearLayout.LayoutParams cclp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cclp.leftMargin = dp(ctx, 3);
+        top.addView(holoCcTv, cclp);
+
+        holoEngTv = new TextView(ctx);
+        holoEngTv.setText("ENG");
+        holoEngTv.setTextColor(0xFFFCA5A5);
+        holoEngTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f);
+        holoEngTv.setTypeface(Typeface.DEFAULT_BOLD);
+        holoEngTv.setPadding(dp(ctx, 4), dp(ctx, 1), dp(ctx, 4), dp(ctx, 1));
+        holoEngTv.setBackground(pill(0x997F1D1D, 0xFFEF4444, 0.7f, 5, ctx));
+        holoEngTv.setVisibility(View.GONE);
+        LinearLayout.LayoutParams englp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        englp.leftMargin = dp(ctx, 3);
+        top.addView(holoEngTv, englp);
+
+        holoRoot.addView(top);
+
+        // Bottom Row: Fuel Bar + % + Cam Lock indicator
+        LinearLayout bot = new LinearLayout(ctx);
+        bot.setOrientation(LinearLayout.HORIZONTAL);
+        bot.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams botLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        botLp.topMargin = dp(ctx, 4);
+
+        LinearLayout track = new LinearLayout(ctx);
+        track.setOrientation(LinearLayout.HORIZONTAL);
+        track.setBackground(pill(0x881E293B, 0x4438BDF8, 0.5f, 4, ctx));
+        holoFuelFill = new View(ctx);
+        holoFuelFill.setBackground(pill(0xFF22C55E, 0, 0f, 4, ctx));
+        track.addView(holoFuelFill, new LinearLayout.LayoutParams(holoTrackPx, dp(ctx, 5)));
+        bot.addView(track, new LinearLayout.LayoutParams(holoTrackPx, dp(ctx, 5)));
+
+        holoFuelPctTv = new TextView(ctx);
+        holoFuelPctTv.setText("100%");
+        holoFuelPctTv.setTextColor(0xFFCBD5E1);
+        holoFuelPctTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f);
+        holoFuelPctTv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        holoFuelPctTv.setPadding(dp(ctx, 5), 0, 0, 0);
+        bot.addView(holoFuelPctTv);
+
+        holoCamTv = new TextView(ctx);
+        holoCamTv.setText("🎥-8°");
+        holoCamTv.setTextColor(0xFF7DD3FC);
+        holoCamTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8f);
+        holoCamTv.setTypeface(Typeface.DEFAULT_BOLD);
+        holoCamTv.setPadding(dp(ctx, 5), 0, 0, 0);
+        holoCamTv.setVisibility(View.GONE);
+        bot.addView(holoCamTv);
+
+        holoRoot.addView(bot, botLp);
+
+        holoLp = new WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        );
+        holoLp.gravity = Gravity.BOTTOM | Gravity.END;
+        holoLp.x = sp != null ? sp.getInt("holo_x", dp(ctx, 14)) : dp(ctx, 14);
+        holoLp.y = sp != null ? sp.getInt("holo_y", dp(ctx, 92)) : dp(ctx, 92);
+        setupHoloDrag(holoRoot);
+        wm.addView(holoRoot, applySrcWindow(holoLp));
+    }
+
+    private static void setupHoloDrag(View v) {
+        v.setOnTouchListener(new View.OnTouchListener() {
+            float downX, downY;
+            int startX, startY;
+            @Override public boolean onTouch(View view, MotionEvent e) {
+                int act = e.getActionMasked();
+                if (act == MotionEvent.ACTION_DOWN) {
+                    downX = e.getRawX(); downY = e.getRawY();
+                    startX = holoLp.x; startY = holoLp.y;
+                    return true;
+                } else if (act == MotionEvent.ACTION_MOVE) {
+                    holoLp.x = startX - Math.round(e.getRawX() - downX);
+                    holoLp.y = startY - Math.round(e.getRawY() - downY);
+                    try { wm.updateViewLayout(holoRoot, holoLp); } catch (Throwable ignored) {}
+                    return true;
+                } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                    SharedPreferences sp = prefs();
+                    if (sp != null) sp.edit().putInt("holo_x", holoLp.x).putInt("holo_y", holoLp.y).apply();
+                    return true;
+                }
+                return false;
+            }
+        });
+    }
+
+    private static TextView makeRealBtn(Context c, String label, int bg, final int cmd) {
+        TextView b = new TextView(c);
+        b.setText(label);
+        b.setTextColor(Color.WHITE);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.8f);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setSingleLine(true);
+        b.setMaxLines(1);
+        b.setIncludeFontPadding(false);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(pill(bg, 0x44FFFFFF, 0.6f, 7, c));
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                wakeUi();
+                haptic(v, false);
+                PoliceBridge.send(cmd);
+                lastStatusRaw = "";
+                refreshStatusNow();
+            }
+        });
+        return b;
+    }
+
+    private static void addRealRow(Context c, View... views) {
+        LinearLayout row = new LinearLayout(c);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.bottomMargin = dp(c, 3.5f);
+        for (int i = 0; i < views.length; i++) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(c, 28), 1f);
+            if (i > 0) lp.leftMargin = dp(c, 3.5f);
+            row.addView(views[i], lp);
+        }
+        realPanel.addView(row, rlp);
+    }
+
+    private static void buildRealismPanel(Context ctx, SharedPreferences sp) {
+        realPanel = new LinearLayout(ctx);
+        realPanel.setOrientation(LinearLayout.VERTICAL);
+        realPanel.setPadding(dp(ctx, 7), dp(ctx, 6), dp(ctx, 7), dp(ctx, 5));
+        realPanel.setBackground(pill(0xCC07101E, 0x8838BDF8, 1.0f, 14, ctx));
+        realPanel.setVisibility(View.GONE);
+
+        LinearLayout hdr = new LinearLayout(ctx);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        realHeaderTv = new TextView(ctx);
+        realHeaderTv.setText("★ THỰC TẾ · Uy tín: +10");
+        realHeaderTv.setTextColor(0xFF7DD3FC);
+        realHeaderTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+        realHeaderTv.setTypeface(Typeface.DEFAULT_BOLD);
+        realHeaderTv.setSingleLine(true);
+        hdr.addView(realHeaderTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView closeBtn = new TextView(ctx);
+        closeBtn.setText("✕");
+        closeBtn.setTextColor(0xFFCBD5E1);
+        closeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        closeBtn.setPadding(dp(ctx, 8), dp(ctx, 1), dp(ctx, 2), dp(ctx, 1));
+        closeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { haptic(v, false); setRealPanelVisible(false); }
+        });
+        hdr.addView(closeBtn);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hlp.bottomMargin = dp(ctx, 4.5f);
+        realPanel.addView(hdr, hlp);
+
+        // Row 1: Driving signals & Cruise Control
+        addRealRow(ctx,
+            makeRealBtn(ctx, "◀ Trái", 0xCC1E293B, PoliceBridge.CMD_REAL_IND_L),
+            makeRealBtn(ctx, "⚠ Hazard", 0xCCB45309, PoliceBridge.CMD_REAL_HAZARD),
+            makeRealBtn(ctx, "Phải ▶", 0xCC1E293B, PoliceBridge.CMD_REAL_IND_R),
+            makeRealBtn(ctx, "CC Ga", 0xCC0E7490, PoliceBridge.CMD_REAL_CRUISE)
+        );
+        // Row 2: Fuel, Wash & Camera Vertical Pitch Lock (#48)
+        btnRefuel = makeRealBtn(ctx, "⛽ Đổ xăng", 0xCC1E293B, PoliceBridge.CMD_REAL_REFUEL);
+        btnCamLock = makeRealBtn(ctx, "🎥 Khóa Cam", 0xCC1E293B, PoliceBridge.CMD_REAL_CAM_LOCK);
+        btnCamAngle = makeRealBtn(ctx, "Góc -8°", 0xCC334155, PoliceBridge.CMD_REAL_CAM_ANGLE);
+        addRealRow(ctx,
+            btnRefuel,
+            makeRealBtn(ctx, "🚿 Rửa xe", 0xCC0369A1, PoliceBridge.CMD_REAL_WASH),
+            btnCamLock,
+            btnCamAngle
+        );
+        // Row 3: Roadside Rescue (#11) & Citizen 115 / 114 (#82)
+        addRealRow(ctx,
+            makeRealBtn(ctx, "⛽ Cứu xăng", 0xCC0F766E, PoliceBridge.CMD_REAL_RESCUE_GAS),
+            makeRealBtn(ctx, "🔧 Sửa máy", 0xCC0F766E, PoliceBridge.CMD_REAL_RESCUE_FIX),
+            makeRealBtn(ctx, "🚑 Gọi 115", 0xCCDC2626, PoliceBridge.CMD_REAL_CALL_115),
+            makeRealBtn(ctx, "🚒 Gọi 114", 0xCCB91C1C, PoliceBridge.CMD_REAL_CALL_114)
+        );
+        // Row 4: Off-Duty Jobs (#79) & Bounty Hunter (#84)
+        addRealRow(ctx,
+            makeRealBtn(ctx, "🚕 Grab", 0xCC15803D, PoliceBridge.CMD_REAL_JOB_GRAB),
+            makeRealBtn(ctx, "📦 Giao hàng", 0xCC1D4ED8, PoliceBridge.CMD_REAL_JOB_DELIV),
+            makeRealBtn(ctx, "🎯 Truy nã", 0xCC7C3AED, PoliceBridge.CMD_REAL_JOB_BOUNTY),
+            makeRealBtn(ctx, "✕ Hủy việc", 0xCC475569, PoliceBridge.CMD_REAL_JOB_CANCEL)
+        );
+        // Row 5: World & Realism Toggles (#88, #72, #5, #8+#27)
+        btnBlackout = makeRealBtn(ctx, "💡 Cúp điện", 0xCC334155, PoliceBridge.CMD_REAL_BLACKOUT);
+        addRealRow(ctx,
+            btnBlackout,
+            makeRealBtn(ctx, "👁 Nhân chứng", 0xCC334155, PoliceBridge.CMD_REAL_WITNESS),
+            makeRealBtn(ctx, "⛽ Hệ xăng", 0xCC334155, PoliceBridge.CMD_REAL_FUEL_TOG),
+            makeRealBtn(ctx, "⚙ Va chạm", 0xCC334155, PoliceBridge.CMD_REAL_CRASH_TOG)
+        );
+
+        realPanelLp = new WindowManager.LayoutParams(
+            dp(ctx, 272),
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        );
+        realPanelLp.gravity = Gravity.CENTER_VERTICAL | Gravity.START;
+        realPanelLp.x = sp != null ? sp.getInt("real_x", dp(ctx, 12)) : dp(ctx, 12);
+        realPanelLp.y = sp != null ? sp.getInt("real_y", 0) : 0;
+        setupRealPanelDrag(hdr);
+        wm.addView(realPanel, applySrcWindow(realPanelLp));
+    }
+
+    private static void setupRealPanelDrag(View hdr) {
+        hdr.setOnTouchListener(new View.OnTouchListener() {
+            float downX, downY;
+            int startX, startY;
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                int act = e.getActionMasked();
+                if (act == MotionEvent.ACTION_DOWN) {
+                    downX = e.getRawX(); downY = e.getRawY();
+                    startX = realPanelLp.x; startY = realPanelLp.y;
+                    return true;
+                } else if (act == MotionEvent.ACTION_MOVE) {
+                    realPanelLp.x = startX + Math.round(e.getRawX() - downX);
+                    realPanelLp.y = startY + Math.round(e.getRawY() - downY);
+                    try { wm.updateViewLayout(realPanel, realPanelLp); } catch (Throwable ignored) {}
+                    return true;
+                } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                    SharedPreferences sp = prefs();
+                    if (sp != null) sp.edit().putInt("real_x", realPanelLp.x).putInt("real_y", realPanelLp.y).apply();
+                    return true;
+                }
+                return false;
+            }
+        });
+    }
+
+    private static void maybeShowNewsBanner(String news) {
+        if (alertBanner == null || appCtx == null || news == null || news.length() < 4) return;
+        long now = SystemClock.uptimeMillis();
+        if (news.equals(lastNewsRaw) && (now - lastNewsMs < 4200L)) return;
+        lastNewsRaw = news;
+        lastNewsMs = now;
+        alertIsCallout = false;
+
+        String display = "📰 " + news;
+        if (display.length() > 62) display = display.substring(0, 61) + "…";
+        alertBanner.setText(display);
+        alertBanner.setBackground(pill(0xE07F1D1D, 0xFFFACC15, 1.0f, 14, appCtx));
+        alertBanner.animate().cancel();
+        alertBanner.setAlpha(0f);
+        alertBanner.setVisibility(View.VISIBLE);
+        try { wm.updateViewLayout(alertBanner, alertLp); } catch (Throwable ignored) {}
+        alertBanner.animate().alpha(1f).setDuration(180).start();
+        haptic(alertBanner, true);
+        MAIN.removeCallbacks(HIDE_BANNER_TASK);
+        MAIN.postDelayed(HIDE_BANNER_TASK, 4200);
+    }
+
+    private static void updateHoloAndRealismUi(boolean inVeh, String realCsv) {
+        if (holoRoot != null) {
+            int vis = inVeh ? View.VISIBLE : View.GONE;
+            if (holoRoot.getVisibility() != vis) holoRoot.setVisibility(vis);
+        }
+        if (realCsv == null || realCsv.isEmpty()) return;
+        String[] p = realCsv.split(",");
+        if (p.length < 13) return;
+        try {
+            int spd = Integer.parseInt(p[0]);
+            int gear = Integer.parseInt(p[1]);
+            int fuel = Integer.parseInt(p[2]);
+            int ind = Integer.parseInt(p[3]);
+            int cc = Integer.parseInt(p[4]);
+            int eng = Integer.parseInt(p[5]);
+            int honor = Integer.parseInt(p[6]);
+            int camLock = Integer.parseInt(p[7]);
+            int camDeg = Integer.parseInt(p[8]);
+            int blk = Integer.parseInt(p[9]);
+            int nearGas = Integer.parseInt(p[10]);
+            int injured = Integer.parseInt(p[11]);
+
+            boolean blinkOn = ((SystemClock.uptimeMillis() / 360L) & 1L) == 0L;
+
+            if (inVeh && holoRoot != null && appCtx != null) {
+                holoSpeedTv.setText(String.valueOf(spd));
+                String gTxt = (spd == 0 && gear <= 1) ? "P" : (gear == 0 ? "R" : ("D" + gear));
+                holoGearTv.setText(gTxt);
+                holoLeftTv.setTextColor(((ind & 1) != 0 && blinkOn) ? 0xFFFACC15 : 0x3364748B);
+                holoRightTv.setTextColor(((ind & 2) != 0 && blinkOn) ? 0xFFFACC15 : 0x3364748B);
+                holoCcTv.setVisibility(cc != 0 ? View.VISIBLE : View.GONE);
+                holoEngTv.setVisibility(eng != 0 ? View.VISIBLE : View.GONE);
+
+                int fClamped = Math.max(0, Math.min(100, fuel));
+                int w = Math.max(dp(appCtx, 3), (holoTrackPx * fClamped) / 100);
+                ViewGroup.LayoutParams flp = holoFuelFill.getLayoutParams();
+                if (flp.width != w) {
+                    flp.width = w;
+                    holoFuelFill.setLayoutParams(flp);
+                }
+                int fColor = (fClamped <= 15) ? (blinkOn ? 0xFFEF4444 : 0xFF7F1D1D)
+                           : (fClamped <= 30) ? 0xFFF59E0B : 0xFF22C55E;
+                holoFuelFill.setBackground(pill(fColor, 0, 0f, 4, appCtx));
+                holoFuelPctTv.setText(fClamped + "%");
+                holoFuelPctTv.setTextColor(fClamped <= 15 ? 0xFFFCA5A5 : 0xFFCBD5E1);
+
+                if (camLock != 0) {
+                    holoCamTv.setText("🎥" + camDeg + "°");
+                    holoCamTv.setVisibility(View.VISIBLE);
+                } else {
+                    holoCamTv.setVisibility(View.GONE);
+                }
+            }
+
+            if (realPanelOpen && appCtx != null) {
+                if (realHeaderTv != null) {
+                    String hSign = honor >= 0 ? ("+" + honor) : String.valueOf(honor);
+                    realHeaderTv.setText("★ THỰC TẾ · Uy tín: " + hSign + (injured != 0 ? " 🩹" : ""));
+                    realHeaderTv.setTextColor(honor >= 20 ? 0xFF4ADE80 : (honor < 0 ? 0xFFFCA5A5 : 0xFF7DD3FC));
+                }
+                if (btnRefuel != null) {
+                    btnRefuel.setBackground(pill(nearGas != 0 ? 0xDD16A34A : 0xCC1E293B, 0x55FFFFFF, 0.6f, 7, appCtx));
+                }
+                if (btnCamLock != null) {
+                    btnCamLock.setText(camLock != 0 ? "🎥 Cam: BẬT" : "🎥 Khóa Cam");
+                    btnCamLock.setBackground(pill(camLock != 0 ? 0xDD0284C7 : 0xCC1E293B, 0x55FFFFFF, 0.6f, 7, appCtx));
+                }
+                if (btnCamAngle != null) {
+                    btnCamAngle.setText("Góc " + camDeg + "°");
+                }
+                if (btnBlackout != null) {
+                    btnBlackout.setBackground(pill(blk != 0 ? 0xDDD97706 : 0xCC334155, 0x55FFFFFF, 0.6f, 7, appCtx));
+                }
+            }
+        } catch (Throwable ignored) {}
+    }
+
     private static void refreshStatusNow() {
         if (!attached) return;
         String st = PoliceBridge.status();
-        if (st == null || st.equals(lastStatusRaw)) return;
-        lastStatusRaw = st;
-
-        boolean on = st.contains("Duty:ON");
+        if (st == null) return;
         boolean inVeh = st.contains("Veh:1");
+        lastInVeh = inVeh;
+
+        // Parse |R:... and |N:... cleanly before checking hint
+        String realCsv = "";
+        String newsMsg = "";
+        String baseSt = st;
+        int ni = st.indexOf("|N:");
+        if (ni >= 0) {
+            newsMsg = st.substring(ni + 3).trim();
+            baseSt = st.substring(0, ni);
+        }
+        int ri = baseSt.indexOf("|R:");
+        if (ri >= 0) {
+            realCsv = baseSt.substring(ri + 3).trim();
+            baseSt = baseSt.substring(0, ri);
+        }
+
+        // Always update Holo HUD blinking & telemetry when in vehicle or panel open
+        updateHoloAndRealismUi(inVeh, realCsv);
+        if (!newsMsg.isEmpty()) maybeShowNewsBanner(newsMsg);
+
+        if (baseSt.equals(lastStatusRaw)) return;
+        lastStatusRaw = baseSt;
+
+        boolean on = baseSt.contains("Duty:ON");
         String hint = "";
-        int hi = st.indexOf("|H:");
-        if (hi >= 0) hint = st.substring(hi + 3);
+        int hi = baseSt.indexOf("|H:");
+        if (hi >= 0) hint = baseSt.substring(hi + 3);
 
         if (badgeCodeTv != null) {
             badgeCodeTv.setText(on ? "10-8" : "10-7");
@@ -761,9 +1249,9 @@ public final class PoliceOverlay {
             @Override public void run() {
                 if (!attached) return;
                 refreshStatusNow();
-                MAIN.postDelayed(this, 500);
+                MAIN.postDelayed(this, lastInVeh ? 180 : 480);
             }
-        }, 500);
+        }, 300);
     }
 
     public static void detach() {
@@ -775,10 +1263,14 @@ public final class PoliceOverlay {
                 try { if (wm != null && alertBanner != null) wm.removeView(alertBanner); } catch (Throwable ignored) {}
                 try { if (wm != null && smartBar != null) wm.removeView(smartBar); } catch (Throwable ignored) {}
                 try { if (wm != null && miniPad != null) wm.removeView(miniPad); } catch (Throwable ignored) {}
+                try { if (wm != null && holoRoot != null) wm.removeView(holoRoot); } catch (Throwable ignored) {}
+                try { if (wm != null && realPanel != null) wm.removeView(realPanel); } catch (Throwable ignored) {}
                 badgeRoot = null;
                 alertBanner = null;
                 smartBar = null;
                 miniPad = null;
+                holoRoot = null;
+                realPanel = null;
             }
         });
     }
