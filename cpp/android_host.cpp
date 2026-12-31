@@ -454,6 +454,8 @@ void PluginFiberEntry() {
     for (;;) fiber_switch(gPluginCtx, gHostCtx);
 }
 
+#include "ambient_events.h"
+
 void StepLspdnxFrame() {
     if (gInFiber || gFiberExited) return;
     int32_t curFrame = CallInt0("GET_FRAME_COUNT");
@@ -461,6 +463,7 @@ void StepLspdnxFrame() {
     gLastGameFrame = curFrame;
 
     if ((curFrame & 15) == 0) UpdatePlayerVehicleFlag();
+    AmbientEvents::gAmbient.Step(curFrame);
 
     if (gPendingDutyToggle.exchange(0) == 1 && gCustomNatives.count(LxApi::IS_ON_DUTY) && gCustomNatives.count(LxApi::SET_DUTY)) {
         ScriptHook::NativeContext c1;
