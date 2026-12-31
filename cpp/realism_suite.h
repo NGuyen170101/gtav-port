@@ -215,7 +215,21 @@ public:
     int32_t jobStage = 0;
     int32_t jobPed = 0;
     int32_t jobBlip = 0;
+    std::vector<int32_t> jobBlips;
     Vec3f   jobDest{0, 0, 0};
+
+    // Physical Gas Stations & Drive-In Auto-Refuel
+    bool    gasBlipsInit = false;
+    bool    isRefueling = false;
+    float   refuelCashAccum = 0.0f;
+    double  lastPumpBeepMs = 0.0;
+
+    // Smooth Relative-Screen Holo HUD & Real RPM/Gear state
+    float   holoX = 0.705f;
+    float   holoY = 0.705f;
+    float   smoothRpm = 0.15f;
+    int32_t prevGear = 1;
+    double  camManualEndMs = 0.0;
 
     // #82 Citizen 115/114 Dispatch
     int32_t dispVeh = 0;
@@ -276,7 +290,10 @@ public:
     }
 
     void RemoveBlipSafe(int32_t& b) {
-        if (b && Int1("DOES_BLIP_EXIST", b)) {
+        if (b) {
+            { ScriptHook::NativeContext sr; sr.Push(b); sr.Push(0); CallN("SET_BLIP_ROUTE", sr); }
+            { ScriptHook::NativeContext sd; sd.Push(b); sd.Push(0); CallN("SET_BLIP_DISPLAY", sd); }
+            { ScriptHook::NativeContext sa; sa.Push(b); sa.Push(0); CallN("SET_BLIP_ALPHA", sa); }
             int64_t slot = int64_t(b);
             ScriptHook::NativeContext c; PushPtr(c, &slot);
             CallN("REMOVE_BLIP", c);
@@ -284,8 +301,14 @@ public:
         b = 0;
     }
 
+    void TrackJobBlip(int32_t b) {
+        if (b) jobBlips.push_back(b);
+    }
+
     void ReleaseEntSafe(int32_t& e) {
         if (e && Int1("DOES_ENTITY_EXIST", e)) {
+            int32_t eb = Int1("GET_BLIP_FROM_ENTITY", e);
+            if (eb) RemoveBlipSafe(eb);
             int64_t slot = int64_t(e);
             ScriptHook::NativeContext c; PushPtr(c, &slot);
             CallN("SET_ENTITY_AS_NO_LONGER_NEEDED", c);
@@ -295,9 +318,26 @@ public:
 
     void CleanupJob() {
         RemoveBlipSafe(jobBlip);
+        for (int32_t& b : jobBlips) RemoveBlipSafe(b);
+        jobBlips.clear();
         ReleaseEntSafe(jobPed);
         jobKind = 0;
         jobStage = 0;
+    }
+
+    void EnsureGasStationBlips() {
+        if (gasBlipsInit) return;
+        gasBlipsInit = true;
+        for (const auto& gs : kGasStations) {
+            ScriptHook::NativeContext ab; ab.Push(gs.x); ab.Push(gs.y); ab.Push(gs.z);
+            int32_t b = CallN("ADD_BLIP_FOR_COORD", ab) ? ab.GetResult<int32_t>() : 0;
+            if (b) {
+                { ScriptHook::NativeContext c; c.Push(b); c.Push(361); CallN("SET_BLIP_SPRITE", c); }
+                { ScriptHook::NativeContext c; c.Push(b); c.Push(1); CallN("SET_BLIP_COLOUR", c); }
+                { ScriptHook::NativeContext c; c.Push(b); c.Push(0.72f); CallN("SET_BLIP_SCALE", c); }
+                { ScriptHook::NativeContext c; c.Push(b); c.Push(1); CallN("SET_BLIP_AS_SHORT_RANGE", c); }
+            }
+        }
     }
 
     void CleanupDispatch() {
@@ -394,7 +434,7 @@ public:
             ScriptHook::NativeContext sm; sm.Push(jobPed); sm.Push(1); sm.Push(1);
             CallN("SET_ENTITY_AS_MISSION_ENTITY", sm);
             ScriptHook::NativeContext ab; ab.Push(jobPed);
-            jobBlip = CallN("ADD_BLIP_FOR_ENTITY", ab) ? ab.GetResult<int32_t>() : 0;
+            jobBlip = CallN("ADD_BLIP_FOR_ENTITY", ab) ? ab.GetResult<int32_t>() : 0; TrackJobBlip(jobBlip);
             if (jobBlip) {
                 ScriptHook::NativeContext sc; sc.Push(jobBlip); sc.Push(5); CallN("SET_BLIP_COLOUR", sc);
                 ScriptHook::NativeContext sr; sr.Push(jobBlip); sr.Push(1); CallN("SET_BLIP_ROUTE", sr);
@@ -407,7 +447,7 @@ public:
             int idx = int(Rand() % (sizeof(kJobSpots) / sizeof(kJobSpots[0])));
             jobDest = kJobSpots[idx];
             ScriptHook::NativeContext ab; ab.Push(jobDest.x); ab.Push(jobDest.y); ab.Push(jobDest.z);
-            jobBlip = CallN("ADD_BLIP_FOR_COORD", ab) ? ab.GetResult<int32_t>() : 0;
+            jobBlip = CallN("ADD_BLIP_FOR_COORD", ab) ? ab.GetResult<int32_t>() : 0; TrackJobBlip(jobBlip);
             if (jobBlip) {
                 ScriptHook::NativeContext sc; sc.Push(jobBlip); sc.Push(2); CallN("SET_BLIP_COLOUR", sc);
                 ScriptHook::NativeContext sr; sr.Push(jobBlip); sr.Push(1); CallN("SET_BLIP_ROUTE", sr);
@@ -418,7 +458,7 @@ public:
             int idx = int(Rand() % (sizeof(kBountySpots) / sizeof(kBountySpots[0])));
             jobDest = kBountySpots[idx];
             ScriptHook::NativeContext ab; ab.Push(jobDest.x); ab.Push(jobDest.y); ab.Push(jobDest.z);
-            jobBlip = CallN("ADD_BLIP_FOR_COORD", ab) ? ab.GetResult<int32_t>() : 0;
+            jobBlip = CallN("ADD_BLIP_FOR_COORD", ab) ? ab.GetResult<int32_t>() : 0; TrackJobBlip(jobBlip);
             if (jobBlip) {
                 ScriptHook::NativeContext sc; sc.Push(jobBlip); sc.Push(1); CallN("SET_BLIP_COLOUR", sc);
                 ScriptHook::NativeContext sr; sr.Push(jobBlip); sr.Push(1); CallN("SET_BLIP_ROUTE", sr);
@@ -480,12 +520,26 @@ public:
                         }
                     }
                     break;
-                case 24: // Refuel (#5)
+                case 24: // GPS to Nearest Gas Station / Quick Refuel at Pump (#5)
                     if (inVeh && veh) {
-                        fuelMap[veh] = 100.0f;
-                        AddPlayerCash(-60);
-                        PlayBeep("PICK_UP", "HUD_FRONTEND_DEFAULT_SOUNDSET");
-                        Notify("~g~Da do day binh xang (-$60)");
+                        Vector3 vp = VecPos(veh);
+                        float bestD = 1e9f;
+                        Vec3f bestGs = kGasStations[0];
+                        for (const auto& gs : kGasStations) {
+                            float dx = vp.x - gs.x, dy = vp.y - gs.y;
+                            float d = sqrtf(dx * dx + dy * dy);
+                            if (d < bestD) { bestD = d; bestGs = gs; }
+                        }
+                        if (bestD < 18.0f) {
+                            fuelMap[veh] = 100.0f;
+                            AddPlayerCash(-60);
+                            PlayBeep("PICK_UP", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                            Notify("~g~Da do day binh xang (-$60)");
+                        } else {
+                            ScriptHook::NativeContext wp; wp.Push(bestGs.x); wp.Push(bestGs.y);
+                            CallN("SET_NEW_WAYPOINT", wp);
+                            Notify("~b~Da dat GPS den tram xang gan nhat! Dung xe tai tru bom de tu do.");
+                        }
                     }
                     break;
                 case 25: // Wash car (#16)
@@ -621,104 +675,171 @@ public:
     }
 
     void Draw3DHoloHud(int32_t veh, float speedKmh, int32_t gear, float fuelPct,
-                       int32_t indMask, bool cruise, bool checkEng, double now) {
+                       int32_t indMask, bool cruise, bool checkEng, double now, float dt) {
         if (!veh || !Int1("DOES_ENTITY_EXIST", veh)) return;
         if (Int0("IS_PAUSE_MENU_ACTIVE") != 0 || Int0("IS_HUD_HIDDEN") != 0) return;
 
-        int32_t camMode = Int0("GET_FOLLOW_VEHICLE_CAM_VIEW_MODE");
-        float ox = (camMode == 4) ? 0.36f : 1.52f;
-        float oy = (camMode == 4) ? 1.05f : -2.20f;
-        float oz = (camMode == 4) ? 0.32f : 0.34f;
+        // Subtle relative-screen parallax anchored beside rear-right of car (never whips wildly!)
+        float targetX = 0.705f;
+        float targetY = 0.705f;
+        {
+            ScriptHook::NativeContext off;
+            off.Push(veh); off.Push(1.48f); off.Push(-2.25f); off.Push(0.28f);
+            if (CallN("GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", off)) {
+                Vector3 wp = off.GetResult<Vector3>();
+                uint64_t sxSlot = 0, sySlot = 0;
+                ScriptHook::NativeContext sc;
+                sc.Push(wp.x); sc.Push(wp.y); sc.Push(wp.z);
+                PushPtr(sc, &sxSlot); PushPtr(sc, &sySlot);
+                if (CallN("GET_SCREEN_COORD_FROM_WORLD_COORD", sc) && sc.GetResult<int32_t>() != 0) {
+                    float sx = 0.705f, sy = 0.705f;
+                    uint32_t ux = uint32_t(sxSlot), uy = uint32_t(sySlot);
+                    std::memcpy(&sx, &ux, sizeof(float));
+                    std::memcpy(&sy, &uy, sizeof(float));
+                    if (sx > 0.25f && sx < 0.95f && sy > 0.25f && sy < 0.92f) {
+                        targetX = std::clamp(0.705f + (sx - 0.66f) * 0.26f, 0.635f, 0.765f);
+                        targetY = std::clamp(0.705f + (sy - 0.68f) * 0.22f, 0.640f, 0.755f);
+                    }
+                }
+            }
+        }
+        float lerpA = std::clamp(dt * 8.0f, 0.08f, 0.25f);
+        holoX += (targetX - holoX) * lerpA;
+        holoY += (targetY - holoY) * lerpA;
 
-        ScriptHook::NativeContext off;
-        off.Push(veh); off.Push(ox); off.Push(oy); off.Push(oz);
-        if (!CallN("GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", off)) return;
-        Vector3 wpos = off.GetResult<Vector3>();
-
-        ScriptHook::NativeContext so;
-        so.Push(wpos.x); so.Push(wpos.y); so.Push(wpos.z); so.Push(0);
-        if (!CallN("SET_DRAW_ORIGIN", so)) return;
+        // Real Gear & Realistic RPM (native GET_VEHICLE_CURRENT_GEAR + throttle & shift drop)
+        int32_t realGear = gear;
+        {
+            ScriptHook::NativeContext cg; cg.Push(veh);
+            if (CallN("GET_VEHICLE_CURRENT_GEAR", cg)) {
+                realGear = cg.GetResult<int32_t>();
+            }
+        }
+        float throttle = 0.0f;
+        {
+            ScriptHook::NativeContext ct; ct.Push(0); ct.Push(71);
+            if (CallN("GET_CONTROL_NORMAL", ct)) throttle = std::clamp(ct.GetResult<float>(), 0.0f, 1.0f);
+        }
+        float targetRpm = 0.14f;
+        if (speedKmh < 1.5f) {
+            targetRpm = 0.14f + throttle * 0.72f;
+        } else {
+            static constexpr float kGearTop[] = { 32.0f, 44.0f, 78.0f, 118.0f, 160.0f, 205.0f, 265.0f };
+            int gIdx = std::clamp(realGear, 0, 6);
+            float gLow = (gIdx <= 1) ? 0.0f : kGearTop[gIdx - 1] * 0.72f;
+            float gHigh = kGearTop[gIdx];
+            float ratio = std::clamp((speedKmh - gLow) / std::max(15.0f, gHigh - gLow), 0.0f, 1.0f);
+            targetRpm = std::clamp(0.22f + ratio * 0.68f + throttle * 0.16f, 0.16f, 1.0f);
+        }
+        if (realGear > prevGear && speedKmh > 10.0f) {
+            smoothRpm *= 0.64f;
+        }
+        prevGear = realGear;
+        smoothRpm += (targetRpm - smoothRpm) * std::clamp(dt * 11.0f, 0.12f, 0.35f);
 
         bool blink = ((static_cast<uint64_t>(now) / 340ULL) & 1ULL) == 0ULL;
         int32_t spdInt = int32_t(speedKmh + 0.5f);
-        int32_t fuelInt = int32_t(fuelPct + 0.5f);
-        if (fuelInt < 0) fuelInt = 0;
-        if (fuelInt > 100) fuelInt = 100;
+        int32_t fuelInt = std::clamp(int32_t(fuelPct + 0.5f), 0, 100);
 
-        // Sleek obsidian glass backdrop + neon-cyan top & left Holo accents
-        DrawRectN(0.0f, 0.0f, 0.088f, 0.068f, 5, 13, 26, 178);
-        DrawRectN(0.0f, -0.034f, 0.088f, 0.0028f, 56, 189, 248, 245);
-        DrawRectN(-0.044f, 0.0f, 0.0026f, 0.068f, 56, 189, 248, 235);
+        float cx = holoX;
+        float cy = holoY;
 
-        // Turn signal arrows (blinking neon amber)
+        // 1) Frameless 14-Segment Sweeping Curved RPM Tachometer Bar (Cyan -> Blue -> Amber -> Redline)
+        constexpr int kSegs = 14;
+        float activeSegs = smoothRpm * float(kSegs);
+        for (int i = 0; i < kSegs; ++i) {
+            float t = float(i) / float(kSegs - 1);
+            float segX = (cx - 0.064f) + t * 0.128f;
+            float curveDrop = (t < 0.35f) ? ((0.35f - t) * (0.35f - t) * 0.145f) : (-(t - 0.35f) * 0.009f);
+            float segY = (cy - 0.044f) + curveDrop;
+            float segW = 0.0074f;
+            float segH = 0.0085f + t * 0.0045f;
+
+            bool lit = (float(i) + 0.35f) <= activeSegs;
+            int32_t sr = 18, sg = 34, sb = 56, sa = 115;
+            if (lit) {
+                if (i < 6) { sr = 34; sg = 211; sb = 238; sa = 240; }
+                else if (i < 9) { sr = 59; sg = 130; sb = 246; sa = 245; }
+                else if (i < 12) { sr = 251; sg = 191; sb = 36; sa = 248; }
+                else { sr = 239; sg = 68; sb = 68; sa = (smoothRpm > 0.90f && !blink) ? 160 : 255; }
+            }
+            DrawRectN(segX, segY, segW, segH, sr, sg, sb, sa);
+        }
+
+        // 2) Turn signal chevrons '<' '>' (blinking neon amber)
         if ((indMask & 1) != 0 && blink) {
-            DrawTextN("<", -0.037f, -0.025f, 0.36f, 4, 250, 204, 21, 255, false);
+            DrawTextN("<", cx - 0.056f, cy - 0.024f, 0.44f, 4, 251, 191, 36, 255, false);
         }
         if ((indMask & 2) != 0 && blink) {
-            DrawTextN(">", 0.033f, -0.025f, 0.36f, 4, 250, 204, 21, 255, false);
+            DrawTextN(">", cx + 0.047f, cy - 0.024f, 0.44f, 4, 251, 191, 36, 255, false);
         }
 
-        // Big crisp speed + KM/H + Gear
+        // 3) Huge razor-sharp glowing Speed + KM/H (frameless!)
         char spdBuf[16];
         snprintf(spdBuf, sizeof(spdBuf), "%d", spdInt);
-        DrawTextN(spdBuf, -0.026f, -0.031f, 0.56f, 4, 248, 250, 252, 255, false);
+        DrawTextN(spdBuf, cx - 0.008f, cy - 0.036f, 0.68f, 4, 248, 250, 252, 255, true);
+        DrawTextN("KM/H", cx + 0.028f, cy - 0.006f, 0.21f, 4, 125, 211, 252, 235, false);
 
-        DrawTextN("KM/H", 0.008f, -0.014f, 0.21f, 4, 125, 211, 252, 235, false);
-
+        // 4) Real Gear Badge (P / R / D1..D6) in subtle glass cyan pill
         char gearBuf[8];
-        if (spdInt == 0 && gear <= 1) snprintf(gearBuf, sizeof(gearBuf), "P");
-        else if (gear == 0) snprintf(gearBuf, sizeof(gearBuf), "R");
-        else snprintf(gearBuf, sizeof(gearBuf), "D%d", gear);
-        DrawRectN(0.029f, -0.018f, 0.018f, 0.019f, 3, 105, 161, 215);
-        DrawTextN(gearBuf, 0.029f, -0.028f, 0.28f, 4, 224, 242, 254, 255, true);
+        if (spdInt == 0 && realGear <= 1) snprintf(gearBuf, sizeof(gearBuf), "P");
+        else if (realGear == 0) snprintf(gearBuf, sizeof(gearBuf), "R");
+        else snprintf(gearBuf, sizeof(gearBuf), "D%d", realGear);
+        DrawRectN(cx + 0.035f, cy - 0.022f, 0.022f, 0.022f, 14, 116, 144, 155);
+        DrawRectN(cx + 0.035f, cy - 0.033f, 0.022f, 0.0020f, 103, 232, 249, 235);
+        DrawTextN(gearBuf, cx + 0.035f, cy - 0.033f, 0.31f, 4, 224, 242, 254, 255, true);
 
-        // Fuel bar (slim neon bar + %)
-        float trackW = 0.058f;
+        // 5) Slim Glowing Fuel Bar + % directly underneath
+        float trackW = 0.064f;
         float fillW = trackW * (float(fuelInt) / 100.0f);
         if (fillW < 0.002f && fuelInt > 0) fillW = 0.002f;
-        DrawRectN(-0.010f, 0.012f, trackW, 0.0072f, 15, 23, 42, 210);
-        int32_t fr = 34, fg = 197, fb = 94;
-        if (fuelInt <= 15) {
+        float fuelY = cy + 0.020f;
+        DrawRectN(cx - 0.008f, fuelY, trackW, 0.0068f, 15, 23, 42, 175);
+        int32_t fr = 56, fg = 224, fb = 248;
+        if (isRefueling) {
+            fr = 74; fg = 222; fb = 128;
+        } else if (fuelInt <= 15) {
             fr = blink ? 239 : 127; fg = blink ? 68 : 29; fb = blink ? 68 : 29;
         } else if (fuelInt <= 30) {
-            fr = 245; fg = 158; fb = 11;
-        } else {
-            fr = 34; fg = 211; fb = 238;
+            fr = 251; fg = 191; fb = 36;
         }
         if (fillW > 0.0f) {
-            float fillX = (-0.010f - trackW * 0.5f) + fillW * 0.5f;
-            DrawRectN(fillX, 0.012f, fillW, 0.0072f, fr, fg, fb, 245);
+            float fillX = (cx - 0.008f - trackW * 0.5f) + fillW * 0.5f;
+            DrawRectN(fillX, fuelY, fillW, 0.0068f, fr, fg, fb, 245);
         }
-
         char fuelBuf[12];
         snprintf(fuelBuf, sizeof(fuelBuf), "%d%%", fuelInt);
-        DrawTextN(fuelBuf, 0.022f, 0.002f, 0.22f, 4,
-                  fuelInt <= 15 ? 252 : 226,
-                  fuelInt <= 15 ? 165 : 232,
-                  fuelInt <= 15 ? 165 : 240, 245, false);
+        DrawTextN(fuelBuf, cx + 0.028f, fuelY - 0.011f, 0.23f, 4,
+                  isRefueling ? 74 : (fuelInt <= 15 ? 252 : 226),
+                  isRefueling ? 222 : (fuelInt <= 15 ? 165 : 232),
+                  isRefueling ? 128 : (fuelInt <= 15 ? 165 : 240), 250, false);
 
-        // Compact status row (CC / ENG / CAM)
-        char stBuf[32] = "";
-        if (cruise) strcat(stBuf, "CC ");
-        if (checkEng) strcat(stBuf, "ENG ");
-        if (cfg.camPitchLock) {
-            char cb[12]; snprintf(cb, sizeof(cb), "CAM%.0f", cfg.camPitchDeg);
-            strcat(stBuf, cb);
+        // 6) Live Auto-Refueling prompt or compact CC / ENG / CAM status tags
+        if (isRefueling) {
+            char rfBuf[32];
+            snprintf(rfBuf, sizeof(rfBuf), "DANG BOM XANG... %d%%", fuelInt);
+            DrawTextN(rfBuf, cx, cy + 0.030f, 0.22f, 4, 74, 222, 128, 255, true);
+        } else {
+            char stBuf[36] = "";
+            if (cruise) strcat(stBuf, "CC  ");
+            if (checkEng) strcat(stBuf, "ENG  ");
+            if (cfg.camPitchLock) {
+                char cb[14]; snprintf(cb, sizeof(cb), "CAM %.0f", cfg.camPitchDeg);
+                strcat(stBuf, cb);
+            }
+            if (stBuf[0] != '\0') {
+                DrawTextN(stBuf, cx, cy + 0.029f, 0.20f, 4,
+                          checkEng ? 248 : 103,
+                          checkEng ? 113 : 232,
+                          checkEng ? 113 : 249, 240, true);
+            }
         }
-        if (stBuf[0] != '\0') {
-            DrawTextN(stBuf, 0.0f, 0.018f, 0.20f, 4,
-                      checkEng ? 248 : 103,
-                      checkEng ? 113 : 232,
-                      checkEng ? 113 : 249, 240, true);
-        }
-
-        ScriptHook::NativeContext cl;
-        CallN("CLEAR_DRAW_ORIGIN", cl);
     }
 
     void Step(int32_t curFrame) {
         LoadCfg();
         int32_t player = Int0("PLAYER_PED_ID");
+        if (player) EnsureGasStationBlips();
         if (!player || !Int1("DOES_ENTITY_EXIST", player)) return;
 
         double now = NowMs();
@@ -737,11 +858,23 @@ public:
             CallN("SET_ARTIFICIAL_LIGHTS_STATE", c);
         }
 
-        // #48 Camera Vertical Pitch Lock while driving
+        // #48 Smooth Gimbal Camera Vertical Pitch Lock (zero jitter, respects manual look)
         if (inVeh && cfg.camPitchLock) {
-            ScriptHook::NativeContext cp;
-            cp.Push(cfg.camPitchDeg); cp.Push(1.0f);
-            CallN("SET_GAMEPLAY_CAM_RELATIVE_PITCH", cp);
+            float lookY = 0.0f;
+            { ScriptHook::NativeContext c; c.Push(0); c.Push(2); if (CallN("GET_CONTROL_NORMAL", c)) lookY = fabsf(c.GetResult<float>()); }
+            { ScriptHook::NativeContext c; c.Push(0); c.Push(221); if (CallN("GET_CONTROL_NORMAL", c)) lookY = std::max(lookY, fabsf(c.GetResult<float>())); }
+            if (lookY > 0.08f) {
+                camManualEndMs = now + 1800.0;
+            } else if (now >= camManualEndMs) {
+                float curPitch = Flt0("GET_GAMEPLAY_CAM_RELATIVE_PITCH");
+                float diff = cfg.camPitchDeg - curPitch;
+                if (fabsf(diff) > 1.6f) {
+                    float stepPitch = curPitch + diff * std::clamp(dt * 4.5f, 0.04f, 0.14f);
+                    ScriptHook::NativeContext cp;
+                    cp.Push(stepPitch); cp.Push(0.08f);
+                    CallN("SET_GAMEPLAY_CAM_RELATIVE_PITCH", cp);
+                }
+            }
         }
 
         // #2 Keep steering & engine running on exit
@@ -857,13 +990,59 @@ public:
                 }
             }
 
+            // Physical 26 Gas Stations: glowing 3D pump zone marker + realistic drive-in auto-refuel!
+            float bestGsD = 1e9f;
+            Vec3f bestGs{0.f, 0.f, 0.f};
+            for (const auto& gs : kGasStations) {
+                float dx = vPos.x - gs.x, dy = vPos.y - gs.y;
+                float d = sqrtf(dx * dx + dy * dy);
+                if (d < bestGsD) { bestGsD = d; bestGs = gs; }
+            }
+            if (bestGsD < 42.0f) {
+                ScriptHook::NativeContext mk;
+                mk.Push(1);
+                mk.Push(bestGs.x); mk.Push(bestGs.y); mk.Push(bestGs.z - 1.0f);
+                mk.Push(0.0f); mk.Push(0.0f); mk.Push(0.0f);
+                mk.Push(0.0f); mk.Push(0.0f); mk.Push(0.0f);
+                mk.Push(5.2f); mk.Push(5.2f); mk.Push(0.95f);
+                mk.Push(isRefueling ? 74 : 34);
+                mk.Push(isRefueling ? 222 : 211);
+                mk.Push(isRefueling ? 128 : 238);
+                mk.Push(115);
+                mk.Push(0); mk.Push(0); mk.Push(2); mk.Push(0);
+                mk.Push(0); mk.Push(0); mk.Push(0);
+                CallN("DRAW_MARKER", mk);
+            }
             if ((curFrame & 15) == 0) {
-                for (const auto& gs : kGasStations) {
-                    float dx = vPos.x - gs.x, dy = vPos.y - gs.y;
-                    if (dx * dx + dy * dy < 16.0f * 16.0f) { nearGas = true; break; }
-                }
+                nearGas = (bestGsD < 16.0f);
                 std::lock_guard<std::mutex> lk(uiMtx);
                 uiNearGas = nearGas ? 1 : 0;
+            }
+            if (cfg.fuelEnabled && isDriver && bestGsD < 7.5f && speedKmh < 2.0f && fuel < 99.5f) {
+                isRefueling = true;
+                float addFuel = 14.0f * dt;
+                fuel = std::min(100.0f, fuel + addFuel);
+                fuelMap[veh] = fuel;
+                refuelCashAccum += addFuel * 0.65f;
+                if (refuelCashAccum >= 1.0f) {
+                    int32_t charge = int32_t(refuelCashAccum);
+                    refuelCashAccum -= float(charge);
+                    AddPlayerCash(-charge);
+                }
+                if (now - lastPumpBeepMs > 550.0) {
+                    lastPumpBeepMs = now;
+                    PlayBeep("NAV_UP_DOWN", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                }
+                if (fuel >= 99.5f) {
+                    fuel = 100.0f;
+                    fuelMap[veh] = 100.0f;
+                    isRefueling = false;
+                    PlayBeep("PICK_UP", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                    Notify("~g~Tram xang: Da bom day 100% binh xang!");
+                }
+            } else {
+                isRefueling = false;
+                refuelCashAccum = 0.0f;
             }
 
             // #16 Dynamic Dirt
@@ -891,6 +1070,7 @@ public:
             }
         } else {
             prevSpeedKmh = 0.0f;
+            isRefueling = false;
             cruiseOn = false;
             indState = 0;
             emerHazardEndMs = 0.0;
@@ -978,7 +1158,10 @@ public:
             Vector3 pp = VecPos(player);
             float honorMult = 1.0f + float(cfg.honor) / 200.0f;
             if (jobKind == 1) {
-                if (jobStage == 1 && jobPed && Int1("DOES_ENTITY_EXIST", jobPed)) {
+                if (jobPed && (!Int1("DOES_ENTITY_EXIST", jobPed) || Int2("IS_ENTITY_DEAD", jobPed, 0))) {
+                    Notify("~r~GRAB: Khach hang da gap su co, huy cuoc.");
+                    CleanupJob();
+                } else if (jobStage == 1 && jobPed && Int1("DOES_ENTITY_EXIST", jobPed)) {
                     if (Dist2D(pp, VecPos(jobPed)) < 12.0f && inVeh && veh) {
                         ScriptHook::NativeContext ent;
                         ent.Push(jobPed); ent.Push(veh); ent.Push(10000); ent.Push(0); ent.Push(1.5f); ent.Push(1); ent.Push(0);
@@ -988,7 +1171,7 @@ public:
                 } else if (jobStage == 2 && jobPed && veh && Int2("IS_PED_IN_ANY_VEHICLE", jobPed, 0)) {
                     RemoveBlipSafe(jobBlip);
                     ScriptHook::NativeContext ab; ab.Push(jobDest.x); ab.Push(jobDest.y); ab.Push(jobDest.z);
-                    jobBlip = CallN("ADD_BLIP_FOR_COORD", ab) ? ab.GetResult<int32_t>() : 0;
+                    jobBlip = CallN("ADD_BLIP_FOR_COORD", ab) ? ab.GetResult<int32_t>() : 0; TrackJobBlip(jobBlip);
                     if (jobBlip) {
                         ScriptHook::NativeContext sc; sc.Push(jobBlip); sc.Push(5); CallN("SET_BLIP_COLOUR", sc);
                         ScriptHook::NativeContext sr; sr.Push(jobBlip); sr.Push(1); CallN("SET_BLIP_ROUTE", sr);
@@ -1071,7 +1254,7 @@ public:
         if (inVeh && veh) {
             int32_t activeInd = (emerHazardEndMs > now) ? 3 : indState;
             int32_t indMask = (activeInd == 1) ? 1 : (activeInd == 2) ? 2 : (activeInd == 3) ? 3 : 0;
-            Draw3DHoloHud(veh, speedKmh, gear, fuel, indMask, cruiseOn, checkEng, now);
+            Draw3DHoloHud(veh, speedKmh, gear, fuel, indMask, cruiseOn, checkEng, now, dt);
         }
 
         // Publish telemetry snapshot to Java Holo HUD

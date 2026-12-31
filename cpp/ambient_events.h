@@ -160,6 +160,9 @@ inline void MarkNoLongerNeeded(int32_t ent) {
 
 inline void DelBlip(int32_t b) {
     if (!b) return;
+    { ScriptHook::NativeContext r; r.Push(b); r.Push(0); InvokeName("SET_BLIP_ROUTE", r); }
+    { ScriptHook::NativeContext d; d.Push(b); d.Push(0); InvokeName("SET_BLIP_DISPLAY", d); }
+    { ScriptHook::NativeContext a; a.Push(b); a.Push(0); InvokeName("SET_BLIP_ALPHA", a); }
     int64_t slot = static_cast<int64_t>(b);
     ScriptHook::NativeContext c;
     c.PushRaw(reinterpret_cast<uintptr_t>(&slot));
@@ -617,8 +620,8 @@ struct Engine {
         } else if (st == ST_ACTIVE) {
             Vector3 pPos = GetCoords(player);
             float dx = origin.x - pPos.x, dy = origin.y - pPos.y;
-            bool tooFar = (dx * dx + dy * dy) > (280.0f * 280.0f);
-            bool expired = (now - stateStartMs) > 120000.0;
+            bool tooFar = (dx * dx + dy * dy) > (200.0f * 200.0f);
+            bool expired = (now - stateStartMs) > 75000.0;
             if (tooFar || expired) {
                 Cleanup(now);
             }
