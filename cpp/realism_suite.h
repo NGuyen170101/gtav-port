@@ -600,6 +600,122 @@ public:
         CallN("TASK_START_SCENARIO_IN_PLACE", sc);
     }
 
+
+    void DrawRectN(float x, float y, float w, float h, int32_t r, int32_t g, int32_t b, int32_t a) {
+        ScriptHook::NativeContext c;
+        c.Push(x); c.Push(y); c.Push(w); c.Push(h);
+        c.Push(r); c.Push(g); c.Push(b); c.Push(a); c.Push(0);
+        CallN("DRAW_RECT", c);
+    }
+
+    void DrawTextN(const char* txt, float x, float y, float scale, int32_t font,
+                   int32_t r, int32_t g, int32_t b, int32_t a, bool center = false) {
+        { ScriptHook::NativeContext c; c.Push(font); CallN("SET_TEXT_FONT", c); }
+        { ScriptHook::NativeContext c; c.Push(scale); c.Push(scale); CallN("SET_TEXT_SCALE", c); }
+        { ScriptHook::NativeContext c; c.Push(r); c.Push(g); c.Push(b); c.Push(a); CallN("SET_TEXT_COLOUR", c); }
+        { ScriptHook::NativeContext c; c.Push(center ? 1 : 0); CallN("SET_TEXT_CENTRE", c); }
+        { ScriptHook::NativeContext c; CallN("SET_TEXT_OUTLINE", c); }
+        { ScriptHook::NativeContext c; PushStr(c, "STRING"); CallN("BEGIN_TEXT_COMMAND_DISPLAY_TEXT", c); }
+        { ScriptHook::NativeContext c; PushStr(c, txt); CallN("ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME", c); }
+        { ScriptHook::NativeContext c; c.Push(x); c.Push(y); c.Push(0); CallN("END_TEXT_COMMAND_DISPLAY_TEXT", c); }
+    }
+
+    void Draw3DHoloHud(int32_t veh, float speedKmh, int32_t gear, float fuelPct,
+                       int32_t indMask, bool cruise, bool checkEng, double now) {
+        if (!veh || !Int1("DOES_ENTITY_EXIST", veh)) return;
+        if (Int0("IS_PAUSE_MENU_ACTIVE") != 0 || Int0("IS_HUD_HIDDEN") != 0) return;
+
+        int32_t camMode = Int0("GET_FOLLOW_VEHICLE_CAM_VIEW_MODE");
+        float ox = (camMode == 4) ? 0.36f : 1.52f;
+        float oy = (camMode == 4) ? 1.05f : -2.20f;
+        float oz = (camMode == 4) ? 0.32f : 0.34f;
+
+        ScriptHook::NativeContext off;
+        off.Push(veh); off.Push(ox); off.Push(oy); off.Push(oz);
+        if (!CallN("GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", off)) return;
+        Vector3 wpos = off.GetResult<Vector3>();
+
+        ScriptHook::NativeContext so;
+        so.Push(wpos.x); so.Push(wpos.y); so.Push(wpos.z); so.Push(0);
+        if (!CallN("SET_DRAW_ORIGIN", so)) return;
+
+        bool blink = ((static_cast<uint64_t>(now) / 340ULL) & 1ULL) == 0ULL;
+        int32_t spdInt = int32_t(speedKmh + 0.5f);
+        int32_t fuelInt = int32_t(fuelPct + 0.5f);
+        if (fuelInt < 0) fuelInt = 0;
+        if (fuelInt > 100) fuelInt = 100;
+
+        // Sleek obsidian glass backdrop + neon-cyan top & left Holo accents
+        DrawRectN(0.0f, 0.0f, 0.088f, 0.068f, 5, 13, 26, 178);
+        DrawRectN(0.0f, -0.034f, 0.088f, 0.0028f, 56, 189, 248, 245);
+        DrawRectN(-0.044f, 0.0f, 0.0026f, 0.068f, 56, 189, 248, 235);
+
+        // Turn signal arrows (blinking neon amber)
+        if ((indMask & 1) != 0 && blink) {
+            DrawTextN("<", -0.037f, -0.025f, 0.36f, 4, 250, 204, 21, 255, false);
+        }
+        if ((indMask & 2) != 0 && blink) {
+            DrawTextN(">", 0.033f, -0.025f, 0.36f, 4, 250, 204, 21, 255, false);
+        }
+
+        // Big crisp speed + KM/H + Gear
+        char spdBuf[16];
+        snprintf(spdBuf, sizeof(spdBuf), "%d", spdInt);
+        DrawTextN(spdBuf, -0.026f, -0.031f, 0.56f, 4, 248, 250, 252, 255, false);
+
+        DrawTextN("KM/H", 0.008f, -0.014f, 0.21f, 4, 125, 211, 252, 235, false);
+
+        char gearBuf[8];
+        if (spdInt == 0 && gear <= 1) snprintf(gearBuf, sizeof(gearBuf), "P");
+        else if (gear == 0) snprintf(gearBuf, sizeof(gearBuf), "R");
+        else snprintf(gearBuf, sizeof(gearBuf), "D%d", gear);
+        DrawRectN(0.029f, -0.018f, 0.018f, 0.019f, 3, 105, 161, 215);
+        DrawTextN(gearBuf, 0.029f, -0.028f, 0.28f, 4, 224, 242, 254, 255, true);
+
+        // Fuel bar (slim neon bar + %)
+        float trackW = 0.058f;
+        float fillW = trackW * (float(fuelInt) / 100.0f);
+        if (fillW < 0.002f && fuelInt > 0) fillW = 0.002f;
+        DrawRectN(-0.010f, 0.012f, trackW, 0.0072f, 15, 23, 42, 210);
+        int32_t fr = 34, fg = 197, fb = 94;
+        if (fuelInt <= 15) {
+            fr = blink ? 239 : 127; fg = blink ? 68 : 29; fb = blink ? 68 : 29;
+        } else if (fuelInt <= 30) {
+            fr = 245; fg = 158; fb = 11;
+        } else {
+            fr = 34; fg = 211; fb = 238;
+        }
+        if (fillW > 0.0f) {
+            float fillX = (-0.010f - trackW * 0.5f) + fillW * 0.5f;
+            DrawRectN(fillX, 0.012f, fillW, 0.0072f, fr, fg, fb, 245);
+        }
+
+        char fuelBuf[12];
+        snprintf(fuelBuf, sizeof(fuelBuf), "%d%%", fuelInt);
+        DrawTextN(fuelBuf, 0.022f, 0.002f, 0.22f, 4,
+                  fuelInt <= 15 ? 252 : 226,
+                  fuelInt <= 15 ? 165 : 232,
+                  fuelInt <= 15 ? 165 : 240, 245, false);
+
+        // Compact status row (CC / ENG / CAM)
+        char stBuf[32] = "";
+        if (cruise) strcat(stBuf, "CC ");
+        if (checkEng) strcat(stBuf, "ENG ");
+        if (cfg.camPitchLock) {
+            char cb[12]; snprintf(cb, sizeof(cb), "CAM%.0f", cfg.camPitchDeg);
+            strcat(stBuf, cb);
+        }
+        if (stBuf[0] != '\0') {
+            DrawTextN(stBuf, 0.0f, 0.018f, 0.20f, 4,
+                      checkEng ? 248 : 103,
+                      checkEng ? 113 : 232,
+                      checkEng ? 113 : 249, 240, true);
+        }
+
+        ScriptHook::NativeContext cl;
+        CallN("CLEAR_DRAW_ORIGIN", cl);
+    }
+
     void Step(int32_t curFrame) {
         LoadCfg();
         int32_t player = Int0("PLAYER_PED_ID");
@@ -949,6 +1065,13 @@ public:
                 ScriptHook::NativeContext sc; sc.Push(dispPed); PushStr(sc, "CODE_HUMAN_MEDIC_TEND_TO_DEAD"); sc.Push(0); sc.Push(1);
                 CallN("TASK_START_SCENARIO_IN_PLACE", sc);
             }
+        }
+
+        // #18 + #20 Native 3D World-Space Holo HUD attached to vehicle
+        if (inVeh && veh) {
+            int32_t activeInd = (emerHazardEndMs > now) ? 3 : indState;
+            int32_t indMask = (activeInd == 1) ? 1 : (activeInd == 2) ? 2 : (activeInd == 3) ? 3 : 0;
+            Draw3DHoloHud(veh, speedKmh, gear, fuel, indMask, cruiseOn, checkEng, now);
         }
 
         // Publish telemetry snapshot to Java Holo HUD

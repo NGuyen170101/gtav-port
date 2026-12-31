@@ -1139,9 +1139,9 @@ public final class PoliceOverlay {
     }
 
     private static void updateHoloAndRealismUi(boolean inVeh, String realCsv) {
-        if (holoRoot != null) {
-            int vis = inVeh ? View.VISIBLE : View.GONE;
-            if (holoRoot.getVisibility() != vis) holoRoot.setVisibility(vis);
+        // 3D Holo HUD is now drawn natively in world-space attached to the car (no duplicate 2D box)
+        if (holoRoot != null && holoRoot.getVisibility() != View.GONE) {
+            holoRoot.setVisibility(View.GONE);
         }
         if (realCsv == null || realCsv.isEmpty()) return;
         String[] p = realCsv.split(",");
