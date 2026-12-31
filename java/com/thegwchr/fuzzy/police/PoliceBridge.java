@@ -39,6 +39,7 @@ public final class PoliceBridge {
     public static final int CMD_REAL_WITNESS    = 37;
     public static final int CMD_REAL_FUEL_TOG   = 38;
     public static final int CMD_REAL_CRASH_TOG  = 39;
+    public static final int CMD_REAL_CAM_PLUS   = 40;
 
     private static volatile boolean loaded = false;
     private static volatile String loadErr = null;
