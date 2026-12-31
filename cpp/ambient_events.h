@@ -6,13 +6,7 @@
 
 namespace AmbientEvents {
 
-struct ScrVec3 {
-    float x; uint32_t _px;
-    float y; uint32_t _py;
-    float z; uint32_t _pz;
-    ScrVec3() : x(0), _px(0), y(0), _py(0), z(0), _pz(0) {}
-    ScrVec3(float a, float b, float c) : x(a), _px(0), y(b), _py(0), z(c), _pz(0) {}
-};
+
 
 inline uint32_t Joaat(const char* s) {
     uint32_t h = 0;
@@ -55,19 +49,19 @@ inline int32_t GetInt1(const char* name, int32_t a) {
     return InvokeName(name, c) ? c.GetResult<int32_t>() : 0;
 }
 
-inline ScrVec3 GetCoords(int32_t ent) {
+inline Vector3 GetCoords(int32_t ent) {
     ScriptHook::NativeContext c;
     c.Push(ent);
     c.Push(1);
-    if (!InvokeName("GET_ENTITY_COORDS", c)) return ScrVec3();
-    return c.GetResult<ScrVec3>();
+    if (!InvokeName("GET_ENTITY_COORDS", c)) return Vector3();
+    return c.GetResult<Vector3>();
 }
 
-inline ScrVec3 GetForward(int32_t ent) {
+inline Vector3 GetForward(int32_t ent) {
     ScriptHook::NativeContext c;
     c.Push(ent);
-    if (!InvokeName("GET_ENTITY_FORWARD_VECTOR", c)) return ScrVec3(1.f, 0.f, 0.f);
-    return c.GetResult<ScrVec3>();
+    if (!InvokeName("GET_ENTITY_FORWARD_VECTOR", c)) Vector3 v{}; v.x = 1.f; return v;
+    return c.GetResult<Vector3>();
 }
 
 inline void ReqModel(uint32_t h) {
@@ -180,7 +174,7 @@ struct Engine {
     int lastEventType = -1;
     double nextSpawnMs = 0.0;
     double stateStartMs = 0.0;
-    ScrVec3 origin{};
+    Vector3 origin{};
     float heading = 0.0f;
     std::vector<uint32_t> models;
     std::vector<int32_t> entities;
@@ -469,14 +463,14 @@ struct Engine {
                 nextSpawnMs = now + 15000.0;
                 return;
             }
-            ScrVec3 pPos = GetCoords(player);
-            ScrVec3 fwd = GetForward(player);
+            Vector3 pPos = GetCoords(player);
+            Vector3 fwd = GetForward(player);
             float dist = 75.0f + float(NextRand() % 40u);
             float tx = pPos.x + fwd.x * dist;
             float ty = pPos.y + fwd.y * dist;
             float tz = pPos.z;
 
-            ScrVec3 nodePos{};
+            Vector3 nodePos{};
             uint64_t hdgSlot = 0;
             ScriptHook::NativeContext nc;
             nc.Push(tx); nc.Push(ty); nc.Push(tz);
@@ -527,7 +521,7 @@ struct Engine {
             }
             SpawnEvent(now);
         } else if (st == ST_ACTIVE) {
-            ScrVec3 pPos = GetCoords(player);
+            Vector3 pPos = GetCoords(player);
             float dx = origin.x - pPos.x, dy = origin.y - pPos.y;
             bool tooFar = (dx * dx + dy * dy) > (280.0f * 280.0f);
             bool expired = (now - stateStartMs) > 120000.0;
