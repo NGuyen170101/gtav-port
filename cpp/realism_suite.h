@@ -971,7 +971,7 @@ public:
         std::string news;
         if (NowMs() - uiNewsMs < 4000.0) news = uiNews;
         snprintf(out, cap,
-                 "|R:%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d|N:%s",
+                 "|R:%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d|NEWS:%s",
                  uiSpeedKmh, uiGear, uiFuelPct, uiIndMask, uiCruiseOn, uiCheckEng,
                  cfg.honor, int(cfg.camPitchLock), int(cfg.camPitchDeg),
                  int(cfg.blackoutOn), uiNearGas, uiInjured, uiJobKind,

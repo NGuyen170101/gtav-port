@@ -260,7 +260,7 @@ public final class PoliceOverlay {
                     );
                     smartLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
                     smartLp.x = sp != null ? sp.getInt("smart_x", 0) : 0;
-                    smartLp.y = sp != null ? sp.getInt("smart_y", dp(ctx, 20)) : dp(ctx, 20);
+                    smartLp.y = sp != null ? sp.getInt("smart_y", dp(ctx, 10)) : dp(ctx, 10);
                     wm.addView(smartBar, applySrcWindow(smartLp));
 
                     // 4) Compact Transparent Mini D-Pad
@@ -787,105 +787,120 @@ public final class PoliceOverlay {
         }
     }
 
+    private static GradientDrawable gradPill(int c1, int c2, int stroke, float strokeDp, float radDp, Context c) {
+        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{ c1, c2 });
+        d.setCornerRadius(dp(c, radDp));
+        if (stroke != 0 && strokeDp > 0f) d.setStroke(Math.max(1, dp(c, strokeDp)), stroke);
+        return d;
+    }
+
     private static void buildHoloHud(Context ctx, SharedPreferences sp) {
-        holoTrackPx = dp(ctx, 114);
+        holoTrackPx = dp(ctx, 132);
         holoRoot = new LinearLayout(ctx);
         holoRoot.setOrientation(LinearLayout.VERTICAL);
-        holoRoot.setPadding(dp(ctx, 9), dp(ctx, 6), dp(ctx, 9), dp(ctx, 6));
-        holoRoot.setBackground(pill(0xCC060D1A, 0x8838BDF8, 1.0f, 15, ctx));
+        holoRoot.setPadding(dp(ctx, 12), dp(ctx, 7), dp(ctx, 12), dp(ctx, 7));
+        holoRoot.setBackground(gradPill(0xDD040B1A, 0xCC0A223D, 0xCC38BDF8, 1.15f, 18, ctx));
+        holoRoot.setElevation(dp(ctx, 8));
         holoRoot.setVisibility(View.GONE);
 
-        // Top Row: ◀ | 000 km/h | D1 | ▶ | CC | ENG
+        // Top Row: ◀ | 000 KM/H | [D1] | ▶ | CC | ENG
         LinearLayout top = new LinearLayout(ctx);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
 
         holoLeftTv = new TextView(ctx);
         holoLeftTv.setText("◀");
-        holoLeftTv.setTextColor(0x4464748B);
-        holoLeftTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-        holoLeftTv.setPadding(0, 0, dp(ctx, 5), 0);
+        holoLeftTv.setTextColor(0x44475569);
+        holoLeftTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        holoLeftTv.setPadding(0, 0, dp(ctx, 7), 0);
         top.addView(holoLeftTv);
 
         holoSpeedTv = new TextView(ctx);
         holoSpeedTv.setText("0");
-        holoSpeedTv.setTextColor(0xFFF8FAFC);
-        holoSpeedTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f);
+        holoSpeedTv.setTextColor(0xFFFFFFFF);
+        holoSpeedTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 23f);
         holoSpeedTv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         holoSpeedTv.setIncludeFontPadding(false);
+        holoSpeedTv.setShadowLayer(8f, 0f, 0f, 0xAA38BDF8);
         top.addView(holoSpeedTv);
 
         TextView unitTv = new TextView(ctx);
-        unitTv.setText(" km/h");
-        unitTv.setTextColor(0xFF7DD3FC);
-        unitTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f);
+        unitTv.setText("KM/H");
+        unitTv.setTextColor(0xFF38BDF8);
+        unitTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 7.5f);
         unitTv.setTypeface(Typeface.DEFAULT_BOLD);
-        unitTv.setPadding(dp(ctx, 2), dp(ctx, 4), dp(ctx, 5), 0);
+        unitTv.setPadding(dp(ctx, 3), dp(ctx, 7), dp(ctx, 7), 0);
         top.addView(unitTv);
 
         holoGearTv = new TextView(ctx);
-        holoGearTv.setText("N");
-        holoGearTv.setTextColor(0xFF38BDF8);
-        holoGearTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+        holoGearTv.setText("P");
+        holoGearTv.setTextColor(0xFFE0F2FE);
+        holoGearTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
         holoGearTv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        holoGearTv.setPadding(dp(ctx, 5), dp(ctx, 1), dp(ctx, 5), dp(ctx, 1));
-        holoGearTv.setBackground(pill(0x880F172A, 0x6638BDF8, 0.7f, 6, ctx));
+        holoGearTv.setPadding(dp(ctx, 6), dp(ctx, 1.5f), dp(ctx, 6), dp(ctx, 1.5f));
+        holoGearTv.setBackground(gradPill(0xCC0369A1, 0xCC0284C7, 0xAA7DD3FC, 0.8f, 7, ctx));
         top.addView(holoGearTv);
 
         holoRightTv = new TextView(ctx);
         holoRightTv.setText("▶");
-        holoRightTv.setTextColor(0x4464748B);
-        holoRightTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
-        holoRightTv.setPadding(dp(ctx, 5), 0, dp(ctx, 4), 0);
+        holoRightTv.setTextColor(0x44475569);
+        holoRightTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        holoRightTv.setPadding(dp(ctx, 7), 0, dp(ctx, 3), 0);
         top.addView(holoRightTv);
 
         holoCcTv = new TextView(ctx);
         holoCcTv.setText("CC");
-        holoCcTv.setTextColor(0xFF06B6D4);
-        holoCcTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f);
+        holoCcTv.setTextColor(0xFFECFEFF);
+        holoCcTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.2f);
         holoCcTv.setTypeface(Typeface.DEFAULT_BOLD);
-        holoCcTv.setPadding(dp(ctx, 4), dp(ctx, 1), dp(ctx, 4), dp(ctx, 1));
-        holoCcTv.setBackground(pill(0x66083344, 0xAA22D3EE, 0.7f, 5, ctx));
+        holoCcTv.setPadding(dp(ctx, 5), dp(ctx, 1.5f), dp(ctx, 5), dp(ctx, 1.5f));
+        holoCcTv.setBackground(pill(0xCC0891B2, 0xFF67E8F9, 0.8f, 6, ctx));
         holoCcTv.setVisibility(View.GONE);
         LinearLayout.LayoutParams cclp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cclp.leftMargin = dp(ctx, 3);
+        cclp.leftMargin = dp(ctx, 4);
         top.addView(holoCcTv, cclp);
 
         holoEngTv = new TextView(ctx);
         holoEngTv.setText("ENG");
-        holoEngTv.setTextColor(0xFFFCA5A5);
-        holoEngTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f);
+        holoEngTv.setTextColor(0xFFFECACA);
+        holoEngTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.2f);
         holoEngTv.setTypeface(Typeface.DEFAULT_BOLD);
-        holoEngTv.setPadding(dp(ctx, 4), dp(ctx, 1), dp(ctx, 4), dp(ctx, 1));
-        holoEngTv.setBackground(pill(0x997F1D1D, 0xFFEF4444, 0.7f, 5, ctx));
+        holoEngTv.setPadding(dp(ctx, 5), dp(ctx, 1.5f), dp(ctx, 5), dp(ctx, 1.5f));
+        holoEngTv.setBackground(pill(0xCC991B1B, 0xFFF87171, 0.8f, 6, ctx));
         holoEngTv.setVisibility(View.GONE);
         LinearLayout.LayoutParams englp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        englp.leftMargin = dp(ctx, 3);
+        englp.leftMargin = dp(ctx, 4);
         top.addView(holoEngTv, englp);
 
         holoRoot.addView(top);
 
-        // Bottom Row: Fuel Bar + % + Cam Lock indicator
+        // Bottom Row: ⛽ + Neon Gradient Fuel Bar + % + Cam Lock pill
         LinearLayout bot = new LinearLayout(ctx);
         bot.setOrientation(LinearLayout.HORIZONTAL);
         bot.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams botLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        botLp.topMargin = dp(ctx, 4);
+        botLp.topMargin = dp(ctx, 5);
+
+        TextView fuelIcon = new TextView(ctx);
+        fuelIcon.setText("⛽");
+        fuelIcon.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f);
+        fuelIcon.setPadding(0, 0, dp(ctx, 4), 0);
+        bot.addView(fuelIcon);
 
         LinearLayout track = new LinearLayout(ctx);
         track.setOrientation(LinearLayout.HORIZONTAL);
-        track.setBackground(pill(0x881E293B, 0x4438BDF8, 0.5f, 4, ctx));
+        track.setBackground(pill(0xAA0F172A, 0x5538BDF8, 0.6f, 4, ctx));
         holoFuelFill = new View(ctx);
-        holoFuelFill.setBackground(pill(0xFF22C55E, 0, 0f, 4, ctx));
-        track.addView(holoFuelFill, new LinearLayout.LayoutParams(holoTrackPx, dp(ctx, 5)));
-        bot.addView(track, new LinearLayout.LayoutParams(holoTrackPx, dp(ctx, 5)));
+        holoFuelFill.setBackground(gradPill(0xFF06B6D4, 0xFF22C55E, 0, 0f, 4, ctx));
+        track.addView(holoFuelFill, new LinearLayout.LayoutParams(holoTrackPx, dp(ctx, 5.5f)));
+        bot.addView(track, new LinearLayout.LayoutParams(holoTrackPx, dp(ctx, 5.5f)));
 
         holoFuelPctTv = new TextView(ctx);
         holoFuelPctTv.setText("100%");
-        holoFuelPctTv.setTextColor(0xFFCBD5E1);
+        holoFuelPctTv.setTextColor(0xFFE2E8F0);
         holoFuelPctTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f);
         holoFuelPctTv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         holoFuelPctTv.setPadding(dp(ctx, 5), 0, 0, 0);
@@ -909,31 +924,43 @@ public final class PoliceOverlay {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         );
-        holoLp.gravity = Gravity.BOTTOM | Gravity.END;
-        holoLp.x = sp != null ? sp.getInt("holo_x", dp(ctx, 14)) : dp(ctx, 14);
-        holoLp.y = sp != null ? sp.getInt("holo_y", dp(ctx, 92)) : dp(ctx, 92);
+        holoLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        holoLp.x = sp != null ? sp.getInt("holo_v2_x", 0) : 0;
+        holoLp.y = sp != null ? sp.getInt("holo_v2_y", dp(ctx, 52)) : dp(ctx, 52);
         setupHoloDrag(holoRoot);
         wm.addView(holoRoot, applySrcWindow(holoLp));
     }
 
     private static void setupHoloDrag(View v) {
+        final int slopSq = ViewConfiguration.get(v.getContext()).getScaledTouchSlop() * ViewConfiguration.get(v.getContext()).getScaledTouchSlop();
         v.setOnTouchListener(new View.OnTouchListener() {
             float downX, downY;
             int startX, startY;
+            boolean dragging;
             @Override public boolean onTouch(View view, MotionEvent e) {
                 int act = e.getActionMasked();
                 if (act == MotionEvent.ACTION_DOWN) {
                     downX = e.getRawX(); downY = e.getRawY();
                     startX = holoLp.x; startY = holoLp.y;
+                    dragging = false;
                     return true;
                 } else if (act == MotionEvent.ACTION_MOVE) {
-                    holoLp.x = startX - Math.round(e.getRawX() - downX);
-                    holoLp.y = startY - Math.round(e.getRawY() - downY);
-                    try { wm.updateViewLayout(holoRoot, holoLp); } catch (Throwable ignored) {}
+                    float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
+                    if (!dragging && (dx * dx + dy * dy > slopSq)) dragging = true;
+                    if (dragging) {
+                        holoLp.x = startX + Math.round(dx);
+                        holoLp.y = startY - Math.round(dy);
+                        try { wm.updateViewLayout(holoRoot, holoLp); } catch (Throwable ignored) {}
+                    }
                     return true;
                 } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
-                    SharedPreferences sp = prefs();
-                    if (sp != null) sp.edit().putInt("holo_x", holoLp.x).putInt("holo_y", holoLp.y).apply();
+                    if (dragging) {
+                        SharedPreferences sp = prefs();
+                        if (sp != null) sp.edit().putInt("holo_v2_x", holoLp.x).putInt("holo_v2_y", holoLp.y).apply();
+                    } else if (act == MotionEvent.ACTION_UP) {
+                        haptic(view, false);
+                        setRealPanelVisible(!realPanelOpen);
+                    }
                     return true;
                 }
                 return false;
@@ -1151,9 +1178,13 @@ public final class PoliceOverlay {
                     flp.width = w;
                     holoFuelFill.setLayoutParams(flp);
                 }
-                int fColor = (fClamped <= 15) ? (blinkOn ? 0xFFEF4444 : 0xFF7F1D1D)
-                           : (fClamped <= 30) ? 0xFFF59E0B : 0xFF22C55E;
-                holoFuelFill.setBackground(pill(fColor, 0, 0f, 4, appCtx));
+                if (fClamped <= 15) {
+                    holoFuelFill.setBackground(pill(blinkOn ? 0xFFEF4444 : 0xFF7F1D1D, 0, 0f, 4, appCtx));
+                } else if (fClamped <= 30) {
+                    holoFuelFill.setBackground(gradPill(0xFFF59E0B, 0xFFFACC15, 0, 0f, 4, appCtx));
+                } else {
+                    holoFuelFill.setBackground(gradPill(0xFF06B6D4, 0xFF22C55E, 0, 0f, 4, appCtx));
+                }
                 holoFuelPctTv.setText(fClamped + "%");
                 holoFuelPctTv.setTextColor(fClamped <= 15 ? 0xFFFCA5A5 : 0xFFCBD5E1);
 
@@ -1199,9 +1230,9 @@ public final class PoliceOverlay {
         String realCsv = "";
         String newsMsg = "";
         String baseSt = st;
-        int ni = st.indexOf("|N:");
+        int ni = st.indexOf("|NEWS:");
         if (ni >= 0) {
-            newsMsg = st.substring(ni + 3).trim();
+            newsMsg = st.substring(ni + 6).trim();
             baseSt = st.substring(0, ni);
         }
         int ri = baseSt.indexOf("|R:");
