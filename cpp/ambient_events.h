@@ -158,6 +158,22 @@ inline void MarkNoLongerNeeded(int32_t ent) {
     InvokeName("SET_ENTITY_AS_NO_LONGER_NEEDED", c);
 }
 
+inline void DeleteOrReleaseEntity(int32_t ent, const Vector3& pPos) {
+    if (!ent || !GetInt1("DOES_ENTITY_EXIST", ent)) return;
+    Vector3 ep = GetCoords(ent);
+    float dx = ep.x - pPos.x, dy = ep.y - pPos.y;
+    if (dx * dx + dy * dy > 65.0f * 65.0f) {
+        ScriptHook::NativeContext sm; sm.Push(ent); sm.Push(1); sm.Push(1);
+        InvokeName("SET_ENTITY_AS_MISSION_ENTITY", sm);
+        int64_t slot = static_cast<int64_t>(ent);
+        ScriptHook::NativeContext d;
+        d.PushRaw(reinterpret_cast<uintptr_t>(&slot));
+        InvokeName("DELETE_ENTITY", d);
+    } else {
+        MarkNoLongerNeeded(ent);
+    }
+}
+
 inline void DelBlip(int32_t b) {
     if (!b) return;
     { ScriptHook::NativeContext r; r.Push(b); r.Push(0); InvokeName("SET_BLIP_ROUTE", r); }
@@ -218,14 +234,16 @@ struct Engine {
     }
 
     void Cleanup(double now) {
+        int32_t pl = GetInt0("PLAYER_PED_ID");
+        Vector3 pPos = pl ? GetCoords(pl) : Vector3();
         for (int32_t b : blips) DelBlip(b);
         blips.clear();
-        for (int32_t e : entities) MarkNoLongerNeeded(e);
+        for (int32_t e : entities) DeleteOrReleaseEntity(e, pPos);
         entities.clear();
         for (uint32_t m : models) ReleaseModel(m);
         models.clear();
         st = ST_IDLE;
-        nextSpawnMs = now + 80000.0 + double(NextRand() % 45000u); // 80-125s
+        nextSpawnMs = now + 120000.0 + double(NextRand() % 60000u); // 120-180s
     }
 
     void SpawnEvent(double now) {

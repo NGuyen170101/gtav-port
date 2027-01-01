@@ -35,9 +35,18 @@ inline void PushPtr(ScriptHook::NativeContext& c, void* p) {
 }
 
 inline bool CallN(const char* name, ScriptHook::NativeContext& c) {
-    auto it = gNameToFn.find(name);
-    if (it == gNameToFn.end()) return false;
-    it->second(&c);
+    static std::unordered_map<const char*, NativeFn> ptrCache;
+    auto cit = ptrCache.find(name);
+    NativeFn fn = nullptr;
+    if (cit != ptrCache.end()) {
+        fn = cit->second;
+    } else {
+        auto it = gNameToFn.find(name);
+        fn = (it != gNameToFn.end()) ? it->second : nullptr;
+        if (ptrCache.size() < 256) ptrCache[name] = fn;
+    }
+    if (!fn) return false;
+    fn(&c);
     return true;
 }
 
@@ -767,11 +776,11 @@ public:
                     uint32_t ux = uint32_t(sxSlot), uy = uint32_t(sySlot);
                     std::memcpy(&sx, &ux, sizeof(float));
                     std::memcpy(&sy, &uy, sizeof(float));
-                    if (sx > 0.25f && sx < 0.95f && sy > 0.25f && sy < 0.92f) {
-                        float tx = std::clamp(0.70f + (sx - 0.65f) * 0.22f, 0.64f, 0.75f);
-                        float ty = std::clamp(0.70f + (sy - 0.68f) * 0.18f, 0.64f, 0.74f);
-                        holoX += (tx - holoX) * 0.25f;
-                        holoY += (ty - holoY) * 0.25f;
+                    if (sx > 0.20f && sx < 0.96f && sy > 0.20f && sy < 0.94f) {
+                        float tx = std::clamp(0.68f + (sx - 0.62f) * 0.58f, 0.56f, 0.80f);
+                        float ty = std::clamp(0.68f + (sy - 0.66f) * 0.52f, 0.56f, 0.79f);
+                        holoX += (tx - holoX) * 0.34f;
+                        holoY += (ty - holoY) * 0.34f;
                     }
                 }
             }
