@@ -246,12 +246,18 @@ public:
     int32_t prevGear = 1;
     double  camManualEndMs = 0.0;
 
-    // #82 Citizen 115/114 Dispatch
+    // #82 Real Citizen 115 EMS / 114 Fire Dispatch (async model streaming + 2 crew + real heal/extinguish)
     int32_t dispVeh = 0;
     int32_t dispPed = 0;
+    int32_t dispPed2 = 0;
     int32_t dispBlip = 0;
     double  dispEndMs = 0.0;
     bool    dispArrived = false;
+    bool    dispLoading = false;
+    bool    dispIsFire = false;
+    uint32_t dispVm = 0;
+    uint32_t dispPm = 0;
+    double  dispReqMs = 0.0;
     Vec3f   dispTarget{0, 0, 0};
 
     std::mutex cmdMtx;
@@ -363,9 +369,11 @@ public:
     void CleanupDispatch() {
         RemoveBlipSafe(dispBlip);
         ReleaseEntSafe(dispPed);
+        ReleaseEntSafe(dispPed2);
         ReleaseEntSafe(dispVeh);
         dispEndMs = 0.0;
         dispArrived = false;
+        dispLoading = false;
     }
 
     void SpawnCitizenDispatch(bool isFire) {
@@ -374,58 +382,86 @@ public:
         if (!player) return;
         Vector3 pp = VecPos(player);
         dispTarget = {pp.x, pp.y, pp.z};
+        dispIsFire = isFire;
+        dispVm = isFire ? Joaat("firetruk") : Joaat("ambulance");
+        dispPm = isFire ? Joaat("s_m_y_fireman_01") : Joaat("s_m_m_paramedic_01");
+        { ScriptHook::NativeContext rm; rm.Push(dispVm); CallN("REQUEST_MODEL", rm); }
+        { ScriptHook::NativeContext rm; rm.Push(dispPm); CallN("REQUEST_MODEL", rm); }
+        dispLoading = true;
+        dispReqMs = NowMs();
+        Notify(isFire ? "~o~114: Dang dieu xe cuu hoa den vi tri cua ban..." : "~g~115: Dang dieu xe cap cuu den vi tri cua ban...");
+    }
 
-        uint32_t vm = isFire ? Joaat("firetruk") : Joaat("ambulance");
-        uint32_t pm = isFire ? Joaat("s_m_y_fireman_01") : Joaat("s_m_m_paramedic_01");
-        ScriptHook::NativeContext rm1; rm1.Push(vm); CallN("REQUEST_MODEL", rm1);
-        ScriptHook::NativeContext rm2; rm2.Push(pm); CallN("REQUEST_MODEL", rm2);
+    void FinishSpawnDispatch(int32_t player, double now) {
+        Vector3 pp = VecPos(player);
+        dispTarget = {pp.x, pp.y, pp.z};
 
         float ang = float(Rand() % 360) * 0.0174533f;
         Vector3 nodePos{};
+        uint64_t hdgSlot = 0;
         ScriptHook::NativeContext gn;
-        gn.Push(pp.x + cosf(ang) * 95.0f); gn.Push(pp.y + sinf(ang) * 95.0f); gn.Push(pp.z);
-        PushPtr(gn, &nodePos); gn.Push(1); gn.Push(3.0f); gn.Push(0.0f);
-        if (!CallN("GET_CLOSEST_VEHICLE_NODE", gn) || (nodePos.x == 0.f && nodePos.y == 0.f)) {
-            nodePos = Vector3(pp.x + 65.0f, pp.y + 65.0f, pp.z);
+        gn.Push(pp.x + cosf(ang) * 85.0f); gn.Push(pp.y + sinf(ang) * 85.0f); gn.Push(pp.z);
+        PushPtr(gn, &nodePos); PushPtr(gn, &hdgSlot); gn.Push(1); gn.Push(3.0f); gn.Push(0);
+        float spawnHdg = 0.0f;
+        if (CallN("GET_CLOSEST_VEHICLE_NODE_WITH_HEADING", gn) && gn.GetResult<int32_t>() != 0) {
+            uint32_t hu = uint32_t(hdgSlot);
+            std::memcpy(&spawnHdg, &hu, sizeof(float));
+        } else {
+            nodePos = Vector3(pp.x + cosf(ang) * 55.0f, pp.y + sinf(ang) * 55.0f, pp.z + 0.5f);
         }
 
         ScriptHook::NativeContext cv;
-        cv.Push(vm); cv.Push(nodePos.x); cv.Push(nodePos.y); cv.Push(nodePos.z + 0.5f); cv.Push(0.0f);
+        cv.Push(dispVm); cv.Push(nodePos.x); cv.Push(nodePos.y); cv.Push(nodePos.z + 0.4f); cv.Push(spawnHdg);
         cv.Push(0); cv.Push(0); cv.Push(0);
         dispVeh = CallN("CREATE_VEHICLE", cv) ? cv.GetResult<int32_t>() : 0;
         if (!dispVeh) {
-            Notify(isFire ? "~y~Dang tai xe cuu hoa, bam lai sau 2s!" : "~y~Dang tai xe cap cuu, bam lai sau 2s!");
+            dispLoading = false;
+            ReleaseModelSafe(dispVm); ReleaseModelSafe(dispPm);
+            Notify("~r~Khong the trieu hoi xe khan cap tai vi tri nay!");
             return;
         }
-        ScriptHook::NativeContext sm; sm.Push(dispVeh); sm.Push(1); sm.Push(1);
-        CallN("SET_ENTITY_AS_MISSION_ENTITY", sm);
-        ScriptHook::NativeContext sr; sr.Push(dispVeh); sr.Push(1);
-        CallN("SET_VEHICLE_SIREN", sr);
+        { ScriptHook::NativeContext sm; sm.Push(dispVeh); sm.Push(1); sm.Push(1); CallN("SET_ENTITY_AS_MISSION_ENTITY", sm); }
+        { ScriptHook::NativeContext on; on.Push(dispVeh); on.Push(1); on.Push(1); on.Push(0); CallN("SET_VEHICLE_ENGINE_ON", on); }
+        { ScriptHook::NativeContext sr; sr.Push(dispVeh); sr.Push(1); CallN("SET_VEHICLE_SIREN", sr); }
 
-        ScriptHook::NativeContext cp;
-        cp.Push(26); cp.Push(pm); cp.Push(nodePos.x); cp.Push(nodePos.y); cp.Push(nodePos.z + 1.0f); cp.Push(0.0f);
-        cp.Push(0); cp.Push(0);
-        dispPed = CallN("CREATE_PED", cp) ? cp.GetResult<int32_t>() : 0;
-        if (dispPed) {
-            ScriptHook::NativeContext wp; wp.Push(dispPed); wp.Push(dispVeh); wp.Push(-1);
-            CallN("TASK_WARP_PED_INTO_VEHICLE", wp);
-            ScriptHook::NativeContext dr;
-            dr.Push(dispPed); dr.Push(dispVeh); dr.Push(pp.x); dr.Push(pp.y); dr.Push(pp.z);
-            dr.Push(24.0f); dr.Push(0); dr.Push(vm); dr.Push(786996); dr.Push(10.0f); dr.Push(-1.0f);
-            CallN("TASK_VEHICLE_DRIVE_TO_COORD", dr);
+        // Spawn Driver + Passenger crew inside the emergency vehicle!
+        {
+            ScriptHook::NativeContext cp;
+            cp.Push(dispVeh); cp.Push(6); cp.Push(dispPm); cp.Push(-1); cp.Push(0); cp.Push(0);
+            dispPed = CallN("CREATE_PED_INSIDE_VEHICLE", cp) ? cp.GetResult<int32_t>() : 0;
         }
+        {
+            ScriptHook::NativeContext cp;
+            cp.Push(dispVeh); cp.Push(6); cp.Push(dispPm); cp.Push(0); cp.Push(0); cp.Push(0);
+            dispPed2 = CallN("CREATE_PED_INSIDE_VEHICLE", cp) ? cp.GetResult<int32_t>() : 0;
+        }
+        if (dispPed) {
+            { ScriptHook::NativeContext blk; blk.Push(dispPed); blk.Push(1); CallN("SET_BLOCKING_OF_NON_TEMPORARY_EVENTS", blk); }
+            // Emergency rush driving flags: overtakes traffic, ignores red lights, avoids obstacles
+            ScriptHook::NativeContext dr;
+            dr.Push(dispPed); dr.Push(dispVeh);
+            dr.Push(pp.x); dr.Push(pp.y); dr.Push(pp.z);
+            dr.Push(28.0f); dr.Push(262708); dr.Push(12.0f);
+            CallN("TASK_VEHICLE_DRIVE_TO_COORD_LONGRANGE", dr);
+        }
+        if (dispPed2) {
+            ScriptHook::NativeContext blk; blk.Push(dispPed2); blk.Push(1); CallN("SET_BLOCKING_OF_NON_TEMPORARY_EVENTS", blk);
+        }
+
         ScriptHook::NativeContext ab; ab.Push(dispVeh);
         dispBlip = CallN("ADD_BLIP_FOR_ENTITY", ab) ? ab.GetResult<int32_t>() : 0;
         if (dispBlip) {
-            ScriptHook::NativeContext sc; sc.Push(dispBlip); sc.Push(isFire ? 1 : 2);
-            CallN("SET_BLIP_COLOUR", sc);
+            { ScriptHook::NativeContext sp; sp.Push(dispBlip); sp.Push(dispIsFire ? 436 : 153); CallN("SET_BLIP_SPRITE", sp); }
+            { ScriptHook::NativeContext sc; sc.Push(dispBlip); sc.Push(dispIsFire ? 1 : 3); CallN("SET_BLIP_COLOUR", sc); }
+            { ScriptHook::NativeContext fl; fl.Push(dispBlip); fl.Push(1); CallN("SET_BLIP_FLASHES", fl); }
         }
-        ReleaseModelSafe(vm); ReleaseModelSafe(pm);
-        dispEndMs = NowMs() + 90000.0;
+        ReleaseModelSafe(dispVm); ReleaseModelSafe(dispPm);
+        dispLoading = false;
+        dispEndMs = now + 95000.0;
         dispArrived = false;
         AddHonor(3);
-        PostNews(isFire ? "114: Xe cuu hoa dang hu coi den hien truong!" : "115: Xe cap cuu dang tren duong den hien truong!");
-        Notify(isFire ? "~o~Da goi 114 Cuu hoa (+3 Uy tin)" : "~g~Da goi 115 Cap cuu (+3 Uy tin)");
+        PostNews(dispIsFire ? "114: Xe cuu hoa dang hu coi lao den hien truong!" : "115: Xe cap cuu dang hu coi den ho tro!");
+        Notify(dispIsFire ? "~o~114: Xe cuu hoa da xuat phat (+3 Uy tin)!" : "~g~115: Xe cap cuu da xuat phat (+3 Uy tin)!");
     }
 
     void StartJob(int32_t kind) {
@@ -1196,16 +1232,62 @@ public:
             }
         }
 
-        // #82 Citizen 115/114 Dispatch lifecycle
-        if (dispEndMs > 0.0 && (curFrame % 25) == 0) {
+        // #82 Real Citizen 115/114 Dispatch async spawn & arrival actions
+        if (dispLoading && (curFrame % 6) == 0) {
+            bool vOk = false, pOk = false;
+            { ScriptHook::NativeContext c; c.Push(dispVm); vOk = CallN("HAS_MODEL_LOADED", c) && c.GetResult<int32_t>() != 0; }
+            { ScriptHook::NativeContext c; c.Push(dispPm); pOk = CallN("HAS_MODEL_LOADED", c) && c.GetResult<int32_t>() != 0; }
+            if (vOk && pOk) {
+                FinishSpawnDispatch(player, now);
+            } else if (now - dispReqMs > 7000.0) {
+                dispLoading = false;
+                ReleaseModelSafe(dispVm); ReleaseModelSafe(dispPm);
+                Notify("~r~Qua thoi gian tai xe khan cap, thu lai!");
+            }
+        }
+        if (dispEndMs > 0.0 && (curFrame % 20) == 0) {
             if (now > dispEndMs || !dispVeh || !Int1("DOES_ENTITY_EXIST", dispVeh)) {
                 CleanupDispatch();
-            } else if (!dispArrived && dispPed && Dist2D(VecPos(dispVeh), Vector3(dispTarget.x, dispTarget.y, dispTarget.z)) < 18.0f) {
-                dispArrived = true;
-                ScriptHook::NativeContext lv; lv.Push(dispPed); lv.Push(dispVeh); lv.Push(0);
-                CallN("TASK_LEAVE_VEHICLE", lv);
-                ScriptHook::NativeContext sc; sc.Push(dispPed); PushStr(sc, "CODE_HUMAN_MEDIC_TEND_TO_DEAD"); sc.Push(0); sc.Push(1);
-                CallN("TASK_START_SCENARIO_IN_PLACE", sc);
+            } else if (!dispArrived && dispPed) {
+                Vector3 vLoc = VecPos(dispVeh);
+                Vector3 pLoc = VecPos(player);
+                if (Dist2D(vLoc, pLoc) < 22.0f || Dist2D(vLoc, Vector3(dispTarget.x, dispTarget.y, dispTarget.z)) < 20.0f) {
+                    dispArrived = true;
+                    if (dispPed) {
+                        ScriptHook::NativeContext lv; lv.Push(dispPed); lv.Push(dispVeh); lv.Push(0);
+                        CallN("TASK_LEAVE_VEHICLE", lv);
+                    }
+                    if (dispPed2) {
+                        ScriptHook::NativeContext lv; lv.Push(dispPed2); lv.Push(dispVeh); lv.Push(0);
+                        CallN("TASK_LEAVE_VEHICLE", lv);
+                    }
+                    if (dispIsFire) {
+                        // 114 Fire: extinguish fires in 28m + give fire extinguishers + cool smoking car
+                        { ScriptHook::NativeContext sf; sf.Push(pLoc.x); sf.Push(pLoc.y); sf.Push(pLoc.z); sf.Push(28.0f); CallN("STOP_FIRE_IN_RANGE", sf); }
+                        if (dispPed) {
+                            ScriptHook::NativeContext gw; gw.Push(dispPed); gw.Push(Joaat("WEAPON_FIREEXTINGUISHER")); gw.Push(1000); gw.Push(0); gw.Push(1);
+                            CallN("GIVE_WEAPON_TO_PED", gw);
+                        }
+                        if (inVeh && veh) {
+                            ScriptHook::NativeContext eh; eh.Push(veh); eh.Push(900.0f); CallN("SET_VEHICLE_ENGINE_HEALTH", eh);
+                        }
+                        Notify("~o~114 Cuu hoa da den! Da dap tat lua & xu ly hien truong.");
+                    } else {
+                        // 115 EMS: medics run to player & heal 100% HP + clear injury limp!
+                        if (dispPed) {
+                            ScriptHook::NativeContext go; go.Push(dispPed); go.Push(player); go.Push(-1); go.Push(2.2f); go.Push(2.0f); go.Push(1073741824); go.Push(0);
+                            CallN("TASK_GO_TO_ENTITY", go);
+                        }
+                        { ScriptHook::NativeContext hp; hp.Push(player); hp.Push(200); CallN("SET_ENTITY_HEALTH", hp); }
+                        if (injuredActive) {
+                            injuredActive = false;
+                            ScriptHook::NativeContext rc; rc.Push(player); rc.Push(0.4f); CallN("RESET_PED_MOVEMENT_CLIPSET", rc);
+                        }
+                        PlayBeep("PICK_UP", "HUD_FRONTEND_DEFAULT_SOUNDSET");
+                        Notify("~g~115 Cap cuu da den! Y ta da so cuu - Hoi day 100% mau.");
+                    }
+                    dispEndMs = now + 22000.0;
+                }
             }
         }
 

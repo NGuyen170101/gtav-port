@@ -573,6 +573,10 @@ extern "C" {
 
 JNIEXPORT void JNICALL Java_com_thegwchr_fuzzy_police_PoliceBridge_nativeCommand(JNIEnv*, jclass, jint cmd) {
     if (!gReady.load()) InitEngine();
+    if (cmd == 41) {
+        AmbientEvents::gAmbient.TriggerNow();
+        return;
+    }
     if (cmd >= 20 && cmd <= 40) {
         RealismSuite::gRealism.PushCmd(cmd);
         return;

@@ -798,212 +798,116 @@ public final class PoliceOverlay {
         }
     }
 
-    // Hardware-accelerated Compact Frameless Vector Holo HUD (ZERO software blur -> zero thermal/FPS drop!)
+    // Ultra-slim slanted Realism Addon Strip docked right beneath the built-in Trainer's 3D Hologram (no duplicate speedo/gear!)
     private static final class HoloView extends View {
-        private final Paint rpmGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint rpmPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint rpmBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint speedStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint speedPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint unitPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint gearBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint gearEdgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint gearTxtPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint edgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint txtPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint arrowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint fuelTrackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint fuelFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint fuelTxtPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint tagPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path segPath = new Path();
+        private final Path slantPath = new Path();
         private final Path arrowPath = new Path();
-        private final RectF rect = new RectF();
         private final float d;
 
-        int spd = 0, gear = -1, fuel = 100, ind = 0, cc = 0, eng = 0, rpm = 15, camLock = 0, camDeg = -8, refuel = 0;
-        float dispRpm = 15f;
-        float offsetX = 0f, offsetY = 0f;
+        int fuel = 100, ind = 0, cc = 0, eng = 0, camLock = 0, camDeg = -8, refuel = 0;
         boolean blinkOn = true;
 
         HoloView(Context c) {
             super(c);
             d = c.getResources().getDisplayMetrics().density;
-            // Pure GPU hardware layer (no LAYER_TYPE_SOFTWARE!) for constant 60fps without thermal drop
 
-            rpmBgPaint.setColor(0x550B1628);
-            rpmBgPaint.setStyle(Paint.Style.FILL);
+            trackPaint.setColor(0x88081424);
+            trackPaint.setStyle(Paint.Style.FILL);
+            edgePaint.setColor(0x9938BDF8);
+            edgePaint.setStyle(Paint.Style.STROKE);
+            edgePaint.setStrokeWidth(0.9f * d);
 
-            rpmGlowPaint.setStyle(Paint.Style.STROKE);
-            rpmGlowPaint.setStrokeWidth(2.4f * d);
-            rpmPaint.setStyle(Paint.Style.FILL);
+            fillPaint.setStyle(Paint.Style.FILL);
 
-            Typeface spdTf = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD_ITALIC);
-            speedStrokePaint.setColor(0xAA0284C7);
-            speedStrokePaint.setTextSize(26.5f * d);
-            speedStrokePaint.setTypeface(spdTf);
-            speedStrokePaint.setTextAlign(Paint.Align.CENTER);
-            speedStrokePaint.setStyle(Paint.Style.STROKE);
-            speedStrokePaint.setStrokeWidth(2.6f * d);
-
-            speedPaint.setColor(0xFFF8FAFC);
-            speedPaint.setTextSize(26.5f * d);
-            speedPaint.setTypeface(spdTf);
-            speedPaint.setTextAlign(Paint.Align.CENTER);
-
-            unitPaint.setColor(0xFF7DD3FC);
-            unitPaint.setTextSize(7.2f * d);
-            unitPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
-            unitPaint.setTextAlign(Paint.Align.LEFT);
-
-            gearBgPaint.setColor(0x880C4A6E);
-            gearBgPaint.setStyle(Paint.Style.FILL);
-            gearEdgePaint.setColor(0xEE67E8F9);
-            gearEdgePaint.setStyle(Paint.Style.STROKE);
-            gearEdgePaint.setStrokeWidth(1.0f * d);
-
-            gearTxtPaint.setColor(0xFFE0F2FE);
-            gearTxtPaint.setTextSize(11f * d);
-            gearTxtPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
-            gearTxtPaint.setTextAlign(Paint.Align.CENTER);
+            txtPaint.setColor(0xFFE0F2FE);
+            txtPaint.setTextSize(8.2f * d);
+            txtPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD_ITALIC));
+            txtPaint.setTextAlign(Paint.Align.LEFT);
 
             arrowPaint.setStyle(Paint.Style.STROKE);
-            arrowPaint.setStrokeWidth(2.1f * d);
+            arrowPaint.setStrokeWidth(1.9f * d);
             arrowPaint.setStrokeCap(Paint.Cap.ROUND);
             arrowPaint.setStrokeJoin(Paint.Join.ROUND);
 
-            fuelTrackPaint.setColor(0x880F172A);
-            fuelTrackPaint.setStyle(Paint.Style.FILL);
-            fuelFillPaint.setStyle(Paint.Style.FILL);
-
-            fuelTxtPaint.setColor(0xFFE2E8F0);
-            fuelTxtPaint.setTextSize(8f * d);
-            fuelTxtPaint.setTypeface(Typeface.MONOSPACE);
-            fuelTxtPaint.setTextAlign(Paint.Align.LEFT);
-
-            tagPaint.setTextSize(7.5f * d);
-            tagPaint.setTypeface(Typeface.DEFAULT_BOLD);
+            tagPaint.setTextSize(7.4f * d);
+            tagPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD_ITALIC));
             tagPaint.setTextAlign(Paint.Align.CENTER);
         }
 
         void updateData(int s, int g, int f, int iMask, int cOn, int eOn, int rPct, int cLock, int cDeg, int rf, int hx, int hy, boolean blk) {
-            spd = s; gear = g; fuel = f; ind = iMask; cc = cOn; eng = eOn;
-            rpm = rPct; camLock = cLock; camDeg = cDeg; refuel = rf; blinkOn = blk;
-            dispRpm += (rPct - dispRpm) * 0.48f;
-            // Tighter car-hugging relative parallax (±42dp X, ±32dp Y)
-            float tx = ((hx - 680) / 100f) * 34f * d;
-            float ty = ((hy - 680) / 100f) * 28f * d;
-            offsetX += (tx - offsetX) * 0.35f;
-            offsetY += (ty - offsetY) * 0.35f;
-            setTranslationX(offsetX);
-            setTranslationY(offsetY);
+            if (fuel == f && ind == iMask && cc == cOn && eng == eOn && camLock == cLock && camDeg == cDeg && refuel == rf && blinkOn == blk) {
+                return; // Zero unnecessary redraws!
+            }
+            fuel = f; ind = iMask; cc = cOn; eng = eOn; camLock = cLock; camDeg = cDeg; refuel = rf; blinkOn = blk;
             invalidate();
         }
 
         @Override protected void onDraw(Canvas cv) {
             float w = getWidth();
-            float padX = 8f * d;
-            float topY = 8f * d;
+            float barY = 5f * d;
+            float barH = 5.2f * d;
+            float skew = 3.5f * d;
+            float bx = 18f * d;
+            float bw = w - 58f * d;
 
-            // 1) Compact Sweeping Curved 14-Segment Neon RPM Bar
-            int segs = 14;
-            float active = (dispRpm / 100f) * segs;
-            float totalW = w - padX * 2f;
-            float step = totalW / segs;
-            float gap = 1.8f * d;
-
-            for (int i = 0; i < segs; i++) {
-                float t = i / (float)(segs - 1);
-                float x0 = padX + i * step;
-                float x1 = x0 + step - gap;
-                float yCurve0 = (t < 0.36f) ? ((0.36f - t) * (0.36f - t) * 88f * d) : (-(t - 0.36f) * 4.5f * d);
-                float tNext = Math.min(1f, (i + 1) / (float)(segs - 1));
-                float yCurve1 = (tNext < 0.36f) ? ((0.36f - tNext) * (0.36f - tNext) * 88f * d) : (-(tNext - 0.36f) * 4.5f * d);
-                float barH = (5.8f + t * 3.4f) * d;
-                float skew = 2.8f * d;
-
-                segPath.reset();
-                segPath.moveTo(x0 + skew, topY + yCurve0);
-                segPath.lineTo(x1 + skew, topY + yCurve1);
-                segPath.lineTo(x1, topY + yCurve1 + barH);
-                segPath.lineTo(x0, topY + yCurve0 + barH);
-                segPath.close();
-
-                boolean lit = (i + 0.3f) <= active;
-                if (lit) {
-                    int col;
-                    if (i < 6) col = 0xFF22D3EE;
-                    else if (i < 9) col = 0xFF3B82F6;
-                    else if (i < 12) col = 0xFFFBBF24;
-                    else col = (dispRpm > 90f && !blinkOn) ? 0xAAEF4444 : 0xFFEF4444;
-                    rpmGlowPaint.setColor((col & 0x00FFFFFF) | 0x44000000);
-                    cv.drawPath(segPath, rpmGlowPaint);
-                    rpmPaint.setColor(col);
-                    cv.drawPath(segPath, rpmPaint);
-                } else {
-                    cv.drawPath(segPath, rpmBgPaint);
-                }
-            }
-
-            // 2) Turn signal neon amber chevrons '<' '>'
-            float midY = 39f * d;
+            // Left blinking amber chevron '<'
             if (((ind & 1) != 0) && blinkOn) {
                 arrowPaint.setColor(0xFFFBBF24);
                 arrowPath.reset();
-                arrowPath.moveTo(20f * d, midY - 5.5f * d);
-                arrowPath.lineTo(13.5f * d, midY);
-                arrowPath.lineTo(20f * d, midY + 5.5f * d);
-                cv.drawPath(arrowPath, arrowPaint);
-            }
-            if (((ind & 2) != 0) && blinkOn) {
-                arrowPaint.setColor(0xFFFBBF24);
-                arrowPath.reset();
-                arrowPath.moveTo(w - 17f * d, midY - 5.5f * d);
-                arrowPath.lineTo(w - 10.5f * d, midY);
-                arrowPath.lineTo(w - 17f * d, midY + 5.5f * d);
+                arrowPath.moveTo(11f * d, barY - 1.5f * d);
+                arrowPath.lineTo(5.5f * d, barY + barH * 0.5f);
+                arrowPath.lineTo(11f * d, barY + barH + 1.5f * d);
                 cv.drawPath(arrowPath, arrowPaint);
             }
 
-            // 3) Crisp Speed + KM/H
-            float spdX = w * 0.43f;
-            float spdBaseY = 49f * d;
-            String spdStr = String.valueOf(spd);
-            cv.drawText(spdStr, spdX, spdBaseY, speedStrokePaint);
-            cv.drawText(spdStr, spdX, spdBaseY, speedPaint);
-            cv.drawText("KM/H", spdX + 28f * d, spdBaseY - 0.5f * d, unitPaint);
-
-            // 4) Real Gear Badge (P / R / D1..D6)
-            String gTxt = (gear < 0) ? "P" : (gear == 0 ? "R" : ("D" + gear));
-            float gx = spdX + 29f * d;
-            float gy = 23f * d;
-            float gw = 22f * d, gh = 17f * d;
-            rect.set(gx, gy, gx + gw, gy + gh);
-            cv.drawRoundRect(rect, 4f * d, 4f * d, gearBgPaint);
-            cv.drawRoundRect(rect, 4f * d, 4f * d, gearEdgePaint);
-            cv.drawText(gTxt, gx + gw * 0.5f, gy + 12.2f * d, gearTxtPaint);
-
-            // 5) Slim Neon Fuel Bar + %
-            float fy = 57f * d;
-            float fx = 24f * d;
-            float fw = w - 66f * d;
-            float fh = 4.5f * d;
-            rect.set(fx, fy, fx + fw, fy + fh);
-            cv.drawRoundRect(rect, 2.5f * d, 2.5f * d, fuelTrackPaint);
+            // Slanted fuel track matching original Trainer Hologram style
+            slantPath.reset();
+            slantPath.moveTo(bx + skew, barY);
+            slantPath.lineTo(bx + bw + skew, barY);
+            slantPath.lineTo(bx + bw, barY + barH);
+            slantPath.lineTo(bx, barY + barH);
+            slantPath.close();
+            cv.drawPath(slantPath, trackPaint);
+            cv.drawPath(slantPath, edgePaint);
 
             int fClamped = Math.max(0, Math.min(100, fuel));
-            float fillW = Math.max(2.5f * d, fw * (fClamped / 100f));
+            float fw = Math.max(2f * d, bw * (fClamped / 100f));
             int fCol = (refuel != 0) ? 0xFF4ADE80
                      : (fClamped <= 15) ? (blinkOn ? 0xFFEF4444 : 0xFF7F1D1D)
                      : (fClamped <= 30) ? 0xFFFBBF24 : 0xFF38BDF8;
-            fuelFillPaint.setColor(fCol);
-            rect.set(fx, fy, fx + fillW, fy + fh);
-            cv.drawRoundRect(rect, 2.5f * d, 2.5f * d, fuelFillPaint);
+            fillPaint.setColor(fCol);
+            slantPath.reset();
+            slantPath.moveTo(bx + skew, barY);
+            slantPath.lineTo(bx + fw + skew, barY);
+            slantPath.lineTo(bx + fw, barY + barH);
+            slantPath.lineTo(bx, barY + barH);
+            slantPath.close();
+            cv.drawPath(slantPath, fillPaint);
 
-            fuelTxtPaint.setColor(refuel != 0 ? 0xFF4ADE80 : (fClamped <= 15 ? 0xFFFCA5A5 : 0xFFE2E8F0));
-            cv.drawText(fClamped + "%", fx + fw + 5f * d, fy + 5f * d, fuelTxtPaint);
+            // Fuel % text
+            txtPaint.setColor(refuel != 0 ? 0xFF4ADE80 : (fClamped <= 15 ? 0xFFFCA5A5 : 0xFFE0F2FE));
+            cv.drawText(fClamped + "%", bx + bw + 6f * d, barY + barH + 0.5f * d, txtPaint);
 
-            // 6) Live Auto-Refueling or CC / ENG / CAM tags
+            // Right blinking amber chevron '>'
+            if (((ind & 2) != 0) && blinkOn) {
+                arrowPaint.setColor(0xFFFBBF24);
+                arrowPath.reset();
+                arrowPath.moveTo(w - 11f * d, barY - 1.5f * d);
+                arrowPath.lineTo(w - 5.5f * d, barY + barH * 0.5f);
+                arrowPath.lineTo(w - 11f * d, barY + barH + 1.5f * d);
+                cv.drawPath(arrowPath, arrowPaint);
+            }
+
+            // Bottom micro status line (only when refueling / CC / ENG / CAM active)
             if (refuel != 0) {
                 tagPaint.setColor(0xFF4ADE80);
-                cv.drawText("⛽ ĐANG BƠM XĂNG...", w * 0.5f, fy + 14.5f * d, tagPaint);
+                cv.drawText("⛽ BƠM XĂNG...", w * 0.5f, barY + barH + 12f * d, tagPaint);
             } else {
                 StringBuilder sb = new StringBuilder();
                 if (cc != 0) sb.append("CC  ");
@@ -1011,7 +915,7 @@ public final class PoliceOverlay {
                 if (camLock != 0) sb.append("CAM ").append(camDeg).append("°");
                 if (sb.length() > 0) {
                     tagPaint.setColor(eng != 0 ? 0xFFF87171 : 0xFF67E8F9);
-                    cv.drawText(sb.toString().trim(), w * 0.5f, fy + 14f * d, tagPaint);
+                    cv.drawText(sb.toString().trim(), w * 0.5f, barY + barH + 11.5f * d, tagPaint);
                 }
             }
         }
@@ -1021,15 +925,16 @@ public final class PoliceOverlay {
         holoView = new HoloView(ctx);
         holoView.setVisibility(View.GONE);
         holoLp = new WindowManager.LayoutParams(
-            dp(ctx, 156),
-            dp(ctx, 78),
+            dp(ctx, 132),
+            dp(ctx, 28),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         );
+        // Docked neatly right under the built-in Trainer's Hologram Speedometer on the right!
         holoLp.gravity = Gravity.BOTTOM | Gravity.END;
-        holoLp.x = sp != null ? sp.getInt("holo_v4_x", dp(ctx, 152)) : dp(ctx, 152);
-        holoLp.y = sp != null ? sp.getInt("holo_v4_y", dp(ctx, 64)) : dp(ctx, 64);
+        holoLp.x = sp != null ? sp.getInt("holo_addon_x", dp(ctx, 128)) : dp(ctx, 128);
+        holoLp.y = sp != null ? sp.getInt("holo_addon_y", dp(ctx, 56)) : dp(ctx, 56);
         setupHoloDrag(holoView);
         wm.addView(holoView, applySrcWindow(holoLp));
     }
@@ -1059,7 +964,7 @@ public final class PoliceOverlay {
                 } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
                     if (dragging) {
                         SharedPreferences sp = prefs();
-                        if (sp != null) sp.edit().putInt("holo_v4_x", holoLp.x).putInt("holo_v4_y", holoLp.y).apply();
+                        if (sp != null) sp.edit().putInt("holo_addon_x", holoLp.x).putInt("holo_addon_y", holoLp.y).apply();
                     } else if (act == MotionEvent.ACTION_UP) {
                         haptic(view, false);
                         setRealPanelVisible(!realPanelOpen);
@@ -1196,6 +1101,7 @@ public final class PoliceOverlay {
             makeTrainerRow(c, "🎯 Săn tiền thưởng (Truy nã)", "+$650", PoliceBridge.CMD_REAL_JOB_BOUNTY, null);
             makeTrainerRow(c, "✕ Hủy công việc hiện tại", "HỦY", PoliceBridge.CMD_REAL_JOB_CANCEL, null);
         } else { // Thế giới
+            makeTrainerRow(c, "⚡ Tạo sự kiện đường phố", "NGAY", PoliceBridge.CMD_REAL_SPAWN_EVENT, null);
             makeTrainerRow(c, "🚑 Gọi 115 Cấp cứu", "115", PoliceBridge.CMD_REAL_CALL_115, null);
             makeTrainerRow(c, "🚒 Gọi 114 Cứu hỏa", "114", PoliceBridge.CMD_REAL_CALL_114, null);
             TextView[] out = new TextView[1];

@@ -133,7 +133,8 @@ inline int32_t AddBlip(int32_t ent, int32_t sprite, int32_t colour) {
     if (b) {
         ScriptHook::NativeContext c1; c1.Push(b); c1.Push(sprite); InvokeName("SET_BLIP_SPRITE", c1);
         ScriptHook::NativeContext c2; c2.Push(b); c2.Push(colour); InvokeName("SET_BLIP_COLOUR", c2);
-        ScriptHook::NativeContext c3; c3.Push(b); c3.Push(0.85f); InvokeName("SET_BLIP_SCALE", c3);
+        ScriptHook::NativeContext c3; c3.Push(b); c3.Push(0.95f); InvokeName("SET_BLIP_SCALE", c3);
+        ScriptHook::NativeContext c4; c4.Push(b); c4.Push(1); InvokeName("SET_BLIP_FLASHES", c4);
     }
     return b;
 }
@@ -145,9 +146,17 @@ inline void GiveWeapon(int32_t ped, uint32_t weap, int32_t ammo) {
 }
 
 inline void SetAlert(const char* msg) {
-    std::lock_guard<std::mutex> lk(gHintMtx);
-    gLastHint = msg;
-    gLastHintMs = NowMs() + 4500.0;
+    {
+        std::lock_guard<std::mutex> lk(gHintMtx);
+        gLastHint = std::string("Tin bao: ") + msg;
+        gLastHintMs = NowMs() + 4500.0;
+    }
+    ScriptHook::NativeContext c1; c1.PushRaw(reinterpret_cast<uintptr_t>("STRING"));
+    InvokeName("BEGIN_TEXT_COMMAND_THEFEED_POST", c1);
+    ScriptHook::NativeContext c2; c2.PushRaw(reinterpret_cast<uintptr_t>(msg));
+    InvokeName("ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME", c2);
+    ScriptHook::NativeContext c3; c3.Push(0); c3.Push(1);
+    InvokeName("END_TEXT_COMMAND_THEFEED_POST_TICKER", c3);
 }
 
 inline void MarkNoLongerNeeded(int32_t ent) {
@@ -189,6 +198,8 @@ enum State { ST_IDLE = 0, ST_LOADING = 1, ST_ACTIVE = 2 };
 
 struct Engine {
     State st = ST_IDLE;
+    std::atomic<int> forceTrigger{0};
+    void TriggerNow() { forceTrigger.store(1); }
     int eventType = 0;
     int lastEventType = -1;
     double nextSpawnMs = 0.0;
@@ -243,7 +254,7 @@ struct Engine {
         for (uint32_t m : models) ReleaseModel(m);
         models.clear();
         st = ST_IDLE;
-        nextSpawnMs = now + 120000.0 + double(NextRand() % 60000u); // 120-180s
+        nextSpawnMs = now + 75000.0 + double(NextRand() % 40000u); // 75-115s
     }
 
     void SpawnEvent(double now) {
@@ -558,12 +569,16 @@ struct Engine {
         double now = NowMs();
         if (nextSpawnMs == 0.0) {
             gRng ^= static_cast<uint32_t>(curFrame) * 2654435761u;
-            nextSpawnMs = now + 30000.0 + double(NextRand() % 15000u); // su kien dau sau 30-45s
+            nextSpawnMs = now + 18000.0 + double(NextRand() % 12000u); // su kien dau sau 18-30s
             return;
         }
         int32_t player = GetInt0("PLAYER_PED_ID");
         if (!player) return;
 
+        if (forceTrigger.exchange(0) == 1) {
+            if (st != ST_IDLE) Cleanup(now);
+            nextSpawnMs = 0.0;
+        }
         if (st == ST_IDLE) {
             if (now < nextSpawnMs) return;
             if (GetInt0("GET_MISSION_FLAG") != 0 || GetInt0("IS_CUTSCENE_ACTIVE") != 0) {
@@ -589,12 +604,18 @@ struct Engine {
             nc.PushRaw(reinterpret_cast<uintptr_t>(&hdgSlot));
             nc.Push(1); nc.Push(3.0f); nc.Push(0);
             if (!InvokeName("GET_CLOSEST_VEHICLE_NODE_WITH_HEADING", nc) || nc.GetResult<int32_t>() == 0) {
-                nextSpawnMs = now + 10000.0;
-                return;
+                ScriptHook::NativeContext nf;
+                nf.Push(tx); nf.Push(ty); nf.Push(tz);
+                nf.PushRaw(reinterpret_cast<uintptr_t>(&nodePos));
+                nf.Push(1); nf.Push(3.0f); nf.Push(0.0f);
+                if (!InvokeName("GET_CLOSEST_VEHICLE_NODE", nf) || (nodePos.x == 0.f && nodePos.y == 0.f)) {
+                    nextSpawnMs = now + 8000.0;
+                    return;
+                }
             }
             float dx = nodePos.x - pPos.x, dy = nodePos.y - pPos.y;
             float d2 = dx * dx + dy * dy;
-            if (d2 < 45.0f * 45.0f || d2 > 220.0f * 220.0f) {
+            if (d2 < 30.0f * 30.0f || d2 > 240.0f * 240.0f) {
                 nextSpawnMs = now + 10000.0;
                 return;
             }
