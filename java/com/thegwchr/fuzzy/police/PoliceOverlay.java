@@ -166,7 +166,7 @@ public final class PoliceOverlay {
                     badgeRoot.setGravity(Gravity.CENTER);
 
                     TextView shield = new TextView(ctx);
-                    shield.setText("â˜…");
+                    shield.setText("★");
                     shield.setTextColor(0xFFFFFFFF);
                     shield.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
                     shield.setIncludeFontPadding(false);
@@ -239,7 +239,7 @@ public final class PoliceOverlay {
                     smartBar.setBackground(pill(0x420C121C, 0x48FFFFFF, 0.7f, 16, ctx));
 
                     TextView dragHandle = new TextView(ctx);
-                    dragHandle.setText("â‹®");
+                    dragHandle.setText("⋮");
                     dragHandle.setTextColor(0xAA94A3B8);
                     dragHandle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
                     dragHandle.setGravity(Gravity.CENTER);
@@ -277,7 +277,7 @@ public final class PoliceOverlay {
                     hdr.setOrientation(LinearLayout.HORIZONTAL);
                     hdr.setGravity(Gravity.CENTER_VERTICAL);
                     miniStatusTv = new TextView(ctx);
-                    miniStatusTv.setText("LSPD Â· D-PAD");
+                    miniStatusTv.setText("LSPD · D-PAD");
                     miniStatusTv.setTextColor(0xFF93C5FD);
                     miniStatusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f);
                     miniStatusTv.setTypeface(Typeface.DEFAULT_BOLD);
@@ -285,7 +285,7 @@ public final class PoliceOverlay {
                     hdr.addView(miniStatusTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
                     TextView closeBtn = new TextView(ctx);
-                    closeBtn.setText("âœ•");
+                    closeBtn.setText("✕");
                     closeBtn.setTextColor(0xFFCBD5E1);
                     closeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
                     closeBtn.setPadding(dp(ctx, 6), dp(ctx, 1), dp(ctx, 2), dp(ctx, 1));
@@ -299,19 +299,19 @@ public final class PoliceOverlay {
                     miniPad.addView(hdr, hlp);
 
                     addMiniRow(ctx,
-                        makePadBtn(ctx, "â—€ TAB", 0xCC1E293B, PoliceBridge.CMD_LB, false, false),
-                        makePadBtn(ctx, "â–²", 0xCC334155, PoliceBridge.CMD_UP, true, false),
-                        makePadBtn(ctx, "TAB â–¶", 0xCC1E293B, PoliceBridge.CMD_RB, false, false)
+                        makePadBtn(ctx, "◀ TAB", 0xCC1E293B, PoliceBridge.CMD_LB, false, false),
+                        makePadBtn(ctx, "▲", 0xCC334155, PoliceBridge.CMD_UP, true, false),
+                        makePadBtn(ctx, "TAB ▶", 0xCC1E293B, PoliceBridge.CMD_RB, false, false)
                     );
                     addMiniRow(ctx,
-                        makePadBtn(ctx, "â—€", 0xCC334155, PoliceBridge.CMD_LEFT, false, false),
-                        makePadBtn(ctx, "âœ“", 0xCC16A34A, PoliceBridge.CMD_ACCEPT, false, false),
-                        makePadBtn(ctx, "â–¶", 0xCC334155, PoliceBridge.CMD_RIGHT, false, false)
+                        makePadBtn(ctx, "◀", 0xCC334155, PoliceBridge.CMD_LEFT, false, false),
+                        makePadBtn(ctx, "✓", 0xCC16A34A, PoliceBridge.CMD_ACCEPT, false, false),
+                        makePadBtn(ctx, "▶", 0xCC334155, PoliceBridge.CMD_RIGHT, false, false)
                     );
                     addMiniRow(ctx,
-                        makePadBtn(ctx, "â†© LÃ¹i", 0xCCDC2626, PoliceBridge.CMD_BACK, false, true),
-                        makePadBtn(ctx, "â–¼", 0xCC334155, PoliceBridge.CMD_DOWN, true, false),
-                        makePadBtn(ctx, "áº¨n", 0xCC475569, -1, false, false)
+                        makePadBtn(ctx, "↩ Lùi", 0xCCDC2626, PoliceBridge.CMD_BACK, false, true),
+                        makePadBtn(ctx, "▼", 0xCC334155, PoliceBridge.CMD_DOWN, true, false),
+                        makePadBtn(ctx, "Ẩn", 0xCC475569, -1, false, false)
                     );
 
                     miniPadLp = new WindowManager.LayoutParams(
@@ -376,11 +376,11 @@ public final class PoliceOverlay {
         alertIsCallout = isCall;
 
         String display = beautifyVietnamese(clean);
-        if (display.length() > 54) display = display.substring(0, 53) + "â€¦";
-        if (isCall) display = "ðŸ“» " + display + " (Cháº¡m Ä‘á»ƒ nháº­n)";
-        else if (isDanger) display = "ðŸš¨ " + display;
-        else if (isWarn) display = "âš ï¸ " + display;
-        else display = "âœ… " + display;
+        if (display.length() > 54) display = display.substring(0, 53) + "…";
+        if (isCall) display = "📻 " + display + " (Chạm để nhận)";
+        else if (isDanger) display = "🚨 " + display;
+        else if (isWarn) display = "⚠️ " + display;
+        else display = "✅ " + display;
 
         int bg = isDanger ? 0xD8991B1B : (isWarn ? 0xD8B45309 : (isGood ? 0xD8166534 : 0xD81E3A8A));
         int st = isDanger ? 0xFFEF4444 : (isWarn ? 0xFFF59E0B : (isGood ? 0xFF4ADE80 : 0xFF60A5FA));
@@ -401,32 +401,32 @@ public final class PoliceOverlay {
     private static String beautifyVietnamese(String s) {
         String r = s;
         r = r.replace("CANH BAO ALPR:", "ALPR:");
-        r = r.replace("Vu viec:", "Vá»¥ viá»‡c:");
-        r = r.replace("Tin bao:", "Tin bÃ¡o:");
-        r = r.replace("KHAN CAP:", "KHáº¨N Cáº¤P:");
-        r = r.replace("Cuop xe", "CÆ°á»›p xe");
-        r = r.replace("Cuop ngan hang", "CÆ°á»›p ngÃ¢n hÃ ng");
-        r = r.replace("Cuop tiem trang suc", "CÆ°á»›p tiá»‡m trang sá»©c");
-        r = r.replace("Bat coc con tin", "Báº¯t cÃ³c con tin");
-        r = r.replace("Bat coc", "Báº¯t cÃ³c");
-        r = r.replace("Giao dich ma tuy", "Giao dá»‹ch ma tÃºy");
-        r = r.replace("Bang dang dau sung", "BÄƒng Ä‘áº£ng Ä‘áº¥u sÃºng");
-        r = r.replace("Dot nhap nha dan", "Äá»™t nháº­p nhÃ  dÃ¢n");
-        r = r.replace("Chay nha dan", "ChÃ¡y nhÃ  dÃ¢n");
-        r = r.replace("Vuot nguc", "VÆ°á»£t ngá»¥c");
-        r = r.replace("MAT CAP", "Máº¤T Cáº®P");
-        r = r.replace("Xe bi bao mat cap", "Xe bá»‹ bÃ¡o máº¥t cáº¯p");
-        r = r.replace("TRUY NA", "TRUY NÃƒ");
-        r = r.replace("Bang lai het han", "Báº±ng lÃ¡i háº¿t háº¡n");
-        r = r.replace("Dang kiem het han", "ÄÄƒng kiá»ƒm háº¿t háº¡n");
-        r = r.replace("Bao hiem het han", "Báº£o hiá»ƒm háº¿t háº¡n");
-        r = r.replace("bi dinh chi", "bá»‹ Ä‘Ã¬nh chá»‰");
-        r = r.replace("bi thu hoi", "bá»‹ thu há»“i");
-        r = r.replace("khong co bang lai", "khÃ´ng cÃ³ báº±ng lÃ¡i");
-        r = r.replace("bo chay", "bá» cháº¡y");
-        r = r.replace("no sung", "ná»• sÃºng");
-        r = r.replace("dau hang", "Ä‘áº§u hÃ ng");
-        r = r.replace("DUONG TINH", "DÆ¯Æ NG TÃNH");
+        r = r.replace("Vu viec:", "Vụ việc:");
+        r = r.replace("Tin bao:", "Tin báo:");
+        r = r.replace("KHAN CAP:", "KHẨN CẤP:");
+        r = r.replace("Cuop xe", "Cướp xe");
+        r = r.replace("Cuop ngan hang", "Cướp ngân hàng");
+        r = r.replace("Cuop tiem trang suc", "Cướp tiệm trang sức");
+        r = r.replace("Bat coc con tin", "Bắt cóc con tin");
+        r = r.replace("Bat coc", "Bắt cóc");
+        r = r.replace("Giao dich ma tuy", "Giao dịch ma túy");
+        r = r.replace("Bang dang dau sung", "Băng đảng đấu súng");
+        r = r.replace("Dot nhap nha dan", "Đột nhập nhà dân");
+        r = r.replace("Chay nha dan", "Cháy nhà dân");
+        r = r.replace("Vuot nguc", "Vượt ngục");
+        r = r.replace("MAT CAP", "MẤT CẮP");
+        r = r.replace("Xe bi bao mat cap", "Xe bị báo mất cắp");
+        r = r.replace("TRUY NA", "TRUY NÃ");
+        r = r.replace("Bang lai het han", "Bằng lái hết hạn");
+        r = r.replace("Dang kiem het han", "Đăng kiểm hết hạn");
+        r = r.replace("Bao hiem het han", "Bảo hiểm hết hạn");
+        r = r.replace("bi dinh chi", "bị đình chỉ");
+        r = r.replace("bi thu hoi", "bị thu hồi");
+        r = r.replace("khong co bang lai", "không có bằng lái");
+        r = r.replace("bo chay", "bỏ chạy");
+        r = r.replace("no sung", "nổ súng");
+        r = r.replace("dau hang", "đầu hàng");
+        r = r.replace("DUONG TINH", "DƯƠNG TÍNH");
         return r;
     }
 
@@ -608,38 +608,38 @@ public final class PoliceOverlay {
         lastSmartMode = mode;
         smartChipWrap.removeAllViews();
         if ("LOCKER".equals(mode)) {
-            addSmartChip(appCtx, "Tá»§ Äá»“", 0xDD16A34A, PoliceBridge.CMD_INTERACT, 0, true);
+            addSmartChip(appCtx, "Tủ Đồ", 0xDD16A34A, PoliceBridge.CMD_INTERACT, 0, true);
             addSmartChip(appCtx, "Menu", 0xDD1D4ED8, PoliceBridge.CMD_OPEN_MENU, 0, true);
         } else if ("GARAGE".equals(mode)) {
-            addSmartChip(appCtx, "Xe Tuáº§n Tra", 0xDD16A34A, PoliceBridge.CMD_INTERACT, 0, true);
+            addSmartChip(appCtx, "Xe Tuần Tra", 0xDD16A34A, PoliceBridge.CMD_INTERACT, 0, true);
             addSmartChip(appCtx, "Menu", 0xDD1D4ED8, PoliceBridge.CMD_OPEN_MENU, 0, true);
         } else if ("CALLOUT".equals(mode)) {
-            addSmartChip(appCtx, "âœ“ Nháº­n Vá»¥", 0xDD16A34A, PoliceBridge.CMD_DISPATCH, 0, false);
-            addSmartChip(appCtx, "âœ• Bá» Qua", 0xDDDC2626, PoliceBridge.CMD_BACK, 0, false);
-            addSmartChip(appCtx, "Chi Viá»‡n", 0xDD7C3AED, PoliceBridge.CMD_BACKUP_MENU, 0, true);
+            addSmartChip(appCtx, "✓ Nhận Vụ", 0xDD16A34A, PoliceBridge.CMD_DISPATCH, 0, false);
+            addSmartChip(appCtx, "✕ Bỏ Qua", 0xDDDC2626, PoliceBridge.CMD_BACK, 0, false);
+            addSmartChip(appCtx, "Chi Viện", 0xDD7C3AED, PoliceBridge.CMD_BACKUP_MENU, 0, true);
         } else if ("STOP_WINDOW".equals(mode)) {
-            addSmartChip(appCtx, "Giáº¥y Tá»", 0xDDD97706, PoliceBridge.CMD_SIREN, 0, true);
-            addSmartChip(appCtx, "Báº¯t / Há»i", 0xDD0369A1, PoliceBridge.CMD_INTERACT, 0, true);
-            addSmartChip(appCtx, "Chi Viá»‡n", 0xDD7C3AED, PoliceBridge.CMD_BACKUP_MENU, 0, true);
+            addSmartChip(appCtx, "Giấy Tờ", 0xDDD97706, PoliceBridge.CMD_SIREN, 0, true);
+            addSmartChip(appCtx, "Bắt / Hỏi", 0xDD0369A1, PoliceBridge.CMD_INTERACT, 0, true);
+            addSmartChip(appCtx, "Chi Viện", 0xDD7C3AED, PoliceBridge.CMD_BACKUP_MENU, 0, true);
         } else if ("ON_CAR".equals(mode)) {
-            addSmartChip(appCtx, "â—€", 0xCC1E293B, PoliceBridge.CMD_REAL_IND_L, 0, false);
-            addSmartChip(appCtx, "âš ", 0xCCB45309, PoliceBridge.CMD_REAL_HAZARD, 0, false);
-            addSmartChip(appCtx, "â–¶", 0xCC1E293B, PoliceBridge.CMD_REAL_IND_R, 0, false);
-            addSmartChip(appCtx, "Dá»«ng Xe", 0xDDB91C1C, PoliceBridge.CMD_PULLOVER, 0, false);
-            addSmartChip(appCtx, "ÄÃ¨nÂ·CÃ²i", 0xDDD97706, PoliceBridge.CMD_SIREN, PoliceBridge.CMD_DISPATCH, false);
+            addSmartChip(appCtx, "◀", 0xCC1E293B, PoliceBridge.CMD_REAL_IND_L, 0, false);
+            addSmartChip(appCtx, "⚠", 0xCCB45309, PoliceBridge.CMD_REAL_HAZARD, 0, false);
+            addSmartChip(appCtx, "▶", 0xCC1E293B, PoliceBridge.CMD_REAL_IND_R, 0, false);
+            addSmartChip(appCtx, "Dừng Xe", 0xDDB91C1C, PoliceBridge.CMD_PULLOVER, 0, false);
+            addSmartChip(appCtx, "Đèn·Còi", 0xDDD97706, PoliceBridge.CMD_SIREN, PoliceBridge.CMD_DISPATCH, false);
             addSmartChip(appCtx, "MDT", 0xDD0F766E, PoliceBridge.CMD_MDT, 0, true);
         } else if ("OFF_CAR".equals(mode)) {
-            addSmartChip(appCtx, "â—€", 0xCC1E293B, PoliceBridge.CMD_REAL_IND_L, 0, false);
-            addSmartChip(appCtx, "âš ", 0xCCB45309, PoliceBridge.CMD_REAL_HAZARD, 0, false);
-            addSmartChip(appCtx, "â–¶", 0xCC1E293B, PoliceBridge.CMD_REAL_IND_R, 0, false);
+            addSmartChip(appCtx, "◀", 0xCC1E293B, PoliceBridge.CMD_REAL_IND_L, 0, false);
+            addSmartChip(appCtx, "⚠", 0xCCB45309, PoliceBridge.CMD_REAL_HAZARD, 0, false);
+            addSmartChip(appCtx, "▶", 0xCC1E293B, PoliceBridge.CMD_REAL_IND_R, 0, false);
             addSmartChip(appCtx, "CC", 0xCC0E7490, PoliceBridge.CMD_REAL_CRUISE, 0, false);
             addSmartChip(appCtx, "Menu", 0xCC1D4ED8, PoliceBridge.CMD_OPEN_MENU, 0, true);
         } else if ("ON_FOOT".equals(mode)) {
-            addSmartChip(appCtx, "TÆ°Æ¡ng TÃ¡c", 0xDD0369A1, PoliceBridge.CMD_INTERACT, 0, true);
-            addSmartChip(appCtx, "Dá»«ng Xe", 0xDDD97706, PoliceBridge.CMD_SIREN, 0, true);
-            addSmartChip(appCtx, "Chi Viá»‡n", 0xDD7C3AED, PoliceBridge.CMD_BACKUP_MENU, 0, true);
+            addSmartChip(appCtx, "Tương Tác", 0xDD0369A1, PoliceBridge.CMD_INTERACT, 0, true);
+            addSmartChip(appCtx, "Dừng Xe", 0xDDD97706, PoliceBridge.CMD_SIREN, 0, true);
+            addSmartChip(appCtx, "Chi Viện", 0xDD7C3AED, PoliceBridge.CMD_BACKUP_MENU, 0, true);
         } else {
-            addSmartChip(appCtx, "TÆ°Æ¡ng TÃ¡c", 0xDD0369A1, PoliceBridge.CMD_INTERACT, 0, true);
+            addSmartChip(appCtx, "Tương Tác", 0xDD0369A1, PoliceBridge.CMD_INTERACT, 0, true);
             addSmartChip(appCtx, "Menu", 0xDD1D4ED8, PoliceBridge.CMD_OPEN_MENU, 0, true);
         }
         addRealismToggleChip(appCtx);
@@ -763,7 +763,7 @@ public final class PoliceOverlay {
 
     private static void addRealismToggleChip(Context c) {
         TextView b = new TextView(c);
-        b.setText("âš™ Thá»±c Táº¿");
+        b.setText("⚙ Thực Tế");
         b.setTextColor(0xFFE0F2FE);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.8f);
         b.setTypeface(Typeface.DEFAULT_BOLD);
@@ -851,23 +851,28 @@ public final class PoliceOverlay {
 
         @Override protected void onDraw(Canvas cv) {
             float w = getWidth();
-            float barY = 5f * d;
-            float barH = 5.2f * d;
-            float skew = 3.5f * d;
-            float bx = 18f * d;
-            float bw = w - 58f * d;
+            float h = getHeight();
+            cv.save();
+            // Match built-in Trainer Hologram ~8.5 deg clockwise 3D perspective tilt!
+            cv.rotate(8.5f, w * 0.5f, h * 0.5f);
 
-            // Left blinking amber chevron '<'
+            float barY = 12f * d;
+            float barH = 3.6f * d;
+            float skew = 2.6f * d;
+            float bx = 14f * d;
+            float bw = w - 54f * d;
+
+            // Left blinking amber chevron '<' (only when left signal/hazard active)
             if (((ind & 1) != 0) && blinkOn) {
                 arrowPaint.setColor(0xFFFBBF24);
                 arrowPath.reset();
-                arrowPath.moveTo(11f * d, barY - 1.5f * d);
-                arrowPath.lineTo(5.5f * d, barY + barH * 0.5f);
-                arrowPath.lineTo(11f * d, barY + barH + 1.5f * d);
+                arrowPath.moveTo(9f * d, barY - 1.5f * d);
+                arrowPath.lineTo(4.5f * d, barY + barH * 0.5f);
+                arrowPath.lineTo(9f * d, barY + barH + 1.5f * d);
                 cv.drawPath(arrowPath, arrowPaint);
             }
 
-            // Slanted fuel track matching original Trainer Hologram style
+            // Sleek dark holographic plate matching GEAR 1 | KM/H
             slantPath.reset();
             slantPath.moveTo(bx + skew, barY);
             slantPath.lineTo(bx + bw + skew, barY);
@@ -891,34 +896,35 @@ public final class PoliceOverlay {
             slantPath.close();
             cv.drawPath(slantPath, fillPaint);
 
-            // Fuel % text
+            // Crisp italic fuel % matching Trainer's KM/H typography
             txtPaint.setColor(refuel != 0 ? 0xFF4ADE80 : (fClamped <= 15 ? 0xFFFCA5A5 : 0xFFE0F2FE));
-            cv.drawText(fClamped + "%", bx + bw + 6f * d, barY + barH + 0.5f * d, txtPaint);
+            cv.drawText(fClamped + "%", bx + bw + 5f * d, barY + barH + 0.5f * d, txtPaint);
 
             // Right blinking amber chevron '>'
             if (((ind & 2) != 0) && blinkOn) {
                 arrowPaint.setColor(0xFFFBBF24);
                 arrowPath.reset();
-                arrowPath.moveTo(w - 11f * d, barY - 1.5f * d);
-                arrowPath.lineTo(w - 5.5f * d, barY + barH * 0.5f);
-                arrowPath.lineTo(w - 11f * d, barY + barH + 1.5f * d);
+                arrowPath.moveTo(w - 9f * d, barY - 1.5f * d);
+                arrowPath.lineTo(w - 4.5f * d, barY + barH * 0.5f);
+                arrowPath.lineTo(w - 9f * d, barY + barH + 1.5f * d);
                 cv.drawPath(arrowPath, arrowPaint);
             }
 
             // Bottom micro status line (only when refueling / CC / ENG / CAM active)
             if (refuel != 0) {
                 tagPaint.setColor(0xFF4ADE80);
-                cv.drawText("â›½ BÆ M XÄ‚NG...", w * 0.5f, barY + barH + 12f * d, tagPaint);
+                cv.drawText("BƠM XĂNG...", w * 0.46f, barY + barH + 10f * d, tagPaint);
             } else {
                 StringBuilder sb = new StringBuilder();
                 if (cc != 0) sb.append("CC  ");
                 if (eng != 0) sb.append("ENG  ");
-                if (camLock != 0) sb.append("CAM ").append(camDeg).append("Â°");
+                if (camLock != 0) sb.append("CAM ").append(camDeg).append("°");
                 if (sb.length() > 0) {
                     tagPaint.setColor(eng != 0 ? 0xFFF87171 : 0xFF67E8F9);
-                    cv.drawText(sb.toString().trim(), w * 0.5f, barY + barH + 11.5f * d, tagPaint);
+                    cv.drawText(sb.toString().trim(), w * 0.46f, barY + barH + 9.5f * d, tagPaint);
                 }
             }
+            cv.restore();
         }
     }
 
@@ -926,16 +932,16 @@ public final class PoliceOverlay {
         holoView = new HoloView(ctx);
         holoView.setVisibility(View.GONE);
         holoLp = new WindowManager.LayoutParams(
-            dp(ctx, 132),
-            dp(ctx, 28),
+            dp(ctx, 126),
+            dp(ctx, 44),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         );
-        // Docked neatly right under the built-in Trainer's Hologram Speedometer on the right!
+        // Docked right under the built-in Trainer's tilted 3D Hologram (GEAR | KM/H)
         holoLp.gravity = Gravity.BOTTOM | Gravity.END;
-        holoLp.x = sp != null ? sp.getInt("holo_addon_x", dp(ctx, 128)) : dp(ctx, 128);
-        holoLp.y = sp != null ? sp.getInt("holo_addon_y", dp(ctx, 56)) : dp(ctx, 56);
+        holoLp.x = sp != null ? sp.getInt("holo_addon_v2_x", dp(ctx, 134)) : dp(ctx, 134);
+        holoLp.y = sp != null ? sp.getInt("holo_addon_v2_y", dp(ctx, 56)) : dp(ctx, 56);
         setupHoloDrag(holoView);
         wm.addView(holoView, applySrcWindow(holoLp));
     }
@@ -965,7 +971,7 @@ public final class PoliceOverlay {
                 } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
                     if (dragging) {
                         SharedPreferences sp = prefs();
-                        if (sp != null) sp.edit().putInt("holo_addon_x", holoLp.x).putInt("holo_addon_y", holoLp.y).apply();
+                        if (sp != null) sp.edit().putInt("holo_addon_v2_x", holoLp.x).putInt("holo_addon_v2_y", holoLp.y).apply();
                     } else if (act == MotionEvent.ACTION_UP) {
                         haptic(view, false);
                         setRealPanelVisible(!realPanelOpen);
@@ -1035,14 +1041,14 @@ public final class PoliceOverlay {
         row.setBackground(pill(0x88111B2E, 0x3360A5FA, 0.6f, 8, c));
 
         trCamDegTv = new TextView(c);
-        trCamDegTv.setText("GÃ³c khÃ³a: " + (cachedCamDeg == -999 ? -8 : cachedCamDeg) + "Â°");
+        trCamDegTv.setText("Góc khóa: " + (cachedCamDeg == -999 ? -8 : cachedCamDeg) + "°");
         trCamDegTv.setTextColor(0xFFE2E8F0);
         trCamDegTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
         trCamDegTv.setTypeface(Typeface.DEFAULT_BOLD);
         row.addView(trCamDegTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView minus = new TextView(c);
-        minus.setText(" âˆ’2Â° ");
+        minus.setText(" −2° ");
         minus.setTextColor(Color.WHITE);
         minus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
         minus.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1054,7 +1060,7 @@ public final class PoliceOverlay {
         row.addView(minus);
 
         TextView plus = new TextView(c);
-        plus.setText(" +2Â° ");
+        plus.setText(" +2° ");
         plus.setTextColor(Color.WHITE);
         plus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
         plus.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1086,31 +1092,31 @@ public final class PoliceOverlay {
         trCamStateTv = null; trCamDegTv = null; trGasRowTv = null; trBlkStateTv = null;
 
         if (tab == 0) { // Xe
-            trGasRowTv = makeTrainerRow(c, cachedNearGas == 1 ? "â›½ Äá»• Ä‘áº§y bÃ¬nh xÄƒng" : "â›½ GPS Tráº¡m xÄƒng gáº§n nháº¥t", "Tá»° BÆ M", PoliceBridge.CMD_REAL_REFUEL, null);
-            makeTrainerRow(c, "ðŸš— Ga tá»± Ä‘á»™ng (Cruise)", "CC", PoliceBridge.CMD_REAL_CRUISE, null);
-            makeTrainerRow(c, "ðŸš¿ Rá»­a sáº¡ch xe", "-$30", PoliceBridge.CMD_REAL_WASH, null);
-            makeTrainerRow(c, "â›½ Cá»©u há»™ chÃ¢m xÄƒng", "+40%", PoliceBridge.CMD_REAL_RESCUE_GAS, null);
-            makeTrainerRow(c, "ðŸ”§ Cá»©u há»™ sá»­a mÃ¡y", "-$250", PoliceBridge.CMD_REAL_RESCUE_FIX, null);
+            trGasRowTv = makeTrainerRow(c, cachedNearGas == 1 ? "⛽ Đổ đầy bình xăng" : "⛽ GPS Trạm xăng gần nhất", "TỰ BƠM", PoliceBridge.CMD_REAL_REFUEL, null);
+            makeTrainerRow(c, "🚗 Ga tự động (Cruise)", "CC", PoliceBridge.CMD_REAL_CRUISE, null);
+            makeTrainerRow(c, "🚿 Rửa sạch xe", "-$30", PoliceBridge.CMD_REAL_WASH, null);
+            makeTrainerRow(c, "⛽ Cứu hộ châm xăng", "+40%", PoliceBridge.CMD_REAL_RESCUE_GAS, null);
+            makeTrainerRow(c, "🔧 Cứu hộ sửa máy", "-$250", PoliceBridge.CMD_REAL_RESCUE_FIX, null);
         } else if (tab == 1) { // Cam
             TextView[] out = new TextView[1];
-            makeTrainerRow(c, "ðŸŽ¥ KhÃ³a trá»¥c dá»c (GÃ³c Ä‘ang nhÃ¬n)", cachedCamLock == 1 ? "Báº¬T" : "Táº®T", PoliceBridge.CMD_REAL_CAM_LOCK, out);
+            makeTrainerRow(c, "🎥 Khóa trục dọc (Góc đang nhìn)", cachedCamLock == 1 ? "BẬT" : "TẮT", PoliceBridge.CMD_REAL_CAM_LOCK, out);
             trCamStateTv = out[0];
             addCamStepperRow(c);
-        } else if (tab == 2) { // Viá»‡c
-            makeTrainerRow(c, "ðŸš• Cháº¡y Grab (ÄÃ³n khÃ¡ch)", "+$$$", PoliceBridge.CMD_REAL_JOB_GRAB, null);
-            makeTrainerRow(c, "ðŸ“¦ Giao hÃ ng nhanh", "+$$", PoliceBridge.CMD_REAL_JOB_DELIV, null);
-            makeTrainerRow(c, "ðŸŽ¯ SÄƒn tiá»n thÆ°á»Ÿng (Truy nÃ£)", "+$650", PoliceBridge.CMD_REAL_JOB_BOUNTY, null);
-            makeTrainerRow(c, "âœ• Há»§y cÃ´ng viá»‡c hiá»‡n táº¡i", "Há»¦Y", PoliceBridge.CMD_REAL_JOB_CANCEL, null);
-        } else { // Tháº¿ giá»›i
-            makeTrainerRow(c, "âš¡ Táº¡o sá»± kiá»‡n Ä‘Æ°á»ng phá»‘", "NGAY", PoliceBridge.CMD_REAL_SPAWN_EVENT, null);
-            makeTrainerRow(c, "ðŸš‘ Gá»i 115 Cáº¥p cá»©u", "115", PoliceBridge.CMD_REAL_CALL_115, null);
-            makeTrainerRow(c, "ðŸš’ Gá»i 114 Cá»©u há»a", "114", PoliceBridge.CMD_REAL_CALL_114, null);
+        } else if (tab == 2) { // Việc
+            makeTrainerRow(c, "🚕 Chạy Grab (Đón khách)", "+$$$", PoliceBridge.CMD_REAL_JOB_GRAB, null);
+            makeTrainerRow(c, "📦 Giao hàng nhanh", "+$$", PoliceBridge.CMD_REAL_JOB_DELIV, null);
+            makeTrainerRow(c, "🎯 Săn tiền thưởng (Truy nã)", "+$650", PoliceBridge.CMD_REAL_JOB_BOUNTY, null);
+            makeTrainerRow(c, "✕ Hủy công việc hiện tại", "HỦY", PoliceBridge.CMD_REAL_JOB_CANCEL, null);
+        } else { // Thế giới
+            makeTrainerRow(c, "⚡ Tạo sự kiện đường phố", "NGAY", PoliceBridge.CMD_REAL_SPAWN_EVENT, null);
+            makeTrainerRow(c, "🚑 Gọi 115 Cấp cứu", "115", PoliceBridge.CMD_REAL_CALL_115, null);
+            makeTrainerRow(c, "🚒 Gọi 114 Cứu hỏa", "114", PoliceBridge.CMD_REAL_CALL_114, null);
             TextView[] out = new TextView[1];
-            makeTrainerRow(c, "ðŸ’¡ CÃºp Ä‘iá»‡n thÃ nh phá»‘", cachedBlackout == 1 ? "Báº¬T" : "Táº®T", PoliceBridge.CMD_REAL_BLACKOUT, out);
+            makeTrainerRow(c, "💡 Cúp điện thành phố", cachedBlackout == 1 ? "BẬT" : "TẮT", PoliceBridge.CMD_REAL_BLACKOUT, out);
             trBlkStateTv = out[0];
-            makeTrainerRow(c, "ðŸ‘ NhÃ¢n chá»©ng gá»i 911", "Báº¬T/Táº®T", PoliceBridge.CMD_REAL_WITNESS, null);
-            makeTrainerRow(c, "â›½ Há»‡ thá»‘ng tiÃªu hao xÄƒng", "Báº¬T/Táº®T", PoliceBridge.CMD_REAL_FUEL_TOG, null);
-            makeTrainerRow(c, "âš™ Há»ng mÃ¡y & NPC va cháº¡m", "Báº¬T/Táº®T", PoliceBridge.CMD_REAL_CRASH_TOG, null);
+            makeTrainerRow(c, "👁 Nhân chứng gọi 911", "BẬT/TẮT", PoliceBridge.CMD_REAL_WITNESS, null);
+            makeTrainerRow(c, "⛽ Hệ thống tiêu hao xăng", "BẬT/TẮT", PoliceBridge.CMD_REAL_FUEL_TOG, null);
+            makeTrainerRow(c, "⚙ Hỏng máy & NPC va chạm", "BẬT/TẮT", PoliceBridge.CMD_REAL_CRASH_TOG, null);
         }
     }
 
@@ -1126,7 +1132,7 @@ public final class PoliceOverlay {
         hdr.setOrientation(LinearLayout.HORIZONTAL);
         hdr.setGravity(Gravity.CENTER_VERTICAL);
         realHeaderTv = new TextView(ctx);
-        realHeaderTv.setText("â˜… THá»°C Táº¾ Â· Uy tÃ­n: +10");
+        realHeaderTv.setText("★ THỰC TẾ · Uy tín: +10");
         realHeaderTv.setTextColor(0xFF7DD3FC);
         realHeaderTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f);
         realHeaderTv.setTypeface(Typeface.DEFAULT_BOLD);
@@ -1134,7 +1140,7 @@ public final class PoliceOverlay {
         hdr.addView(realHeaderTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView closeBtn = new TextView(ctx);
-        closeBtn.setText("âœ•");
+        closeBtn.setText("✕");
         closeBtn.setTextColor(0xFFCBD5E1);
         closeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         closeBtn.setPadding(dp(ctx, 8), dp(ctx, 1), dp(ctx, 2), dp(ctx, 1));
@@ -1147,10 +1153,10 @@ public final class PoliceOverlay {
         hlp.bottomMargin = dp(ctx, 6);
         realPanel.addView(hdr, hlp);
 
-        // 4 Clean Category Tabs (Xe | Cam | Viá»‡c | Tháº¿ giá»›i)
+        // 4 Clean Category Tabs (Xe | Cam | Việc | Thế giới)
         realTabBar = new LinearLayout(ctx);
         realTabBar.setOrientation(LinearLayout.HORIZONTAL);
-        String[] tabNames = new String[]{ "ðŸš— Xe", "ðŸŽ¥ Cam", "ðŸ’¼ Viá»‡c", "ðŸŒ Äá»i" };
+        String[] tabNames = new String[]{ "🚗 Xe", "🎥 Cam", "💼 Việc", "🌍 Đời" };
         for (int i = 0; i < 4; i++) {
             final int idx = i;
             TextView tb = new TextView(ctx);
@@ -1226,8 +1232,8 @@ public final class PoliceOverlay {
         lastNewsMs = now;
         alertIsCallout = false;
 
-        String display = "ðŸ“° " + news;
-        if (display.length() > 62) display = display.substring(0, 61) + "â€¦";
+        String display = "📰 " + news;
+        if (display.length() > 62) display = display.substring(0, 61) + "…";
         alertBanner.setText(display);
         alertBanner.setBackground(pill(0xE07F1D1D, 0xFFFACC15, 1.0f, 14, appCtx));
         alertBanner.animate().cancel();
@@ -1277,26 +1283,26 @@ public final class PoliceOverlay {
                     cachedHonor = honor; cachedInjured = injured; cachedCamDeg = camDeg;
                     if (realHeaderTv != null) {
                         String hSign = honor >= 0 ? ("+" + honor) : String.valueOf(honor);
-                        realHeaderTv.setText("â˜… THá»°C Táº¾ Â· Uy tÃ­n: " + hSign + (injured != 0 ? " ðŸ©¹" : ""));
+                        realHeaderTv.setText("★ THỰC TẾ · Uy tín: " + hSign + (injured != 0 ? " 🩹" : ""));
                         realHeaderTv.setTextColor(honor >= 20 ? 0xFF4ADE80 : (honor < 0 ? 0xFFFCA5A5 : 0xFF7DD3FC));
                     }
-                    if (trCamDegTv != null) trCamDegTv.setText("GÃ³c khÃ³a: " + camDeg + "Â°");
+                    if (trCamDegTv != null) trCamDegTv.setText("Góc khóa: " + camDeg + "°");
                 }
                 if (nearGas != cachedNearGas) {
                     cachedNearGas = nearGas;
-                    if (trGasRowTv != null) trGasRowTv.setText(nearGas != 0 ? "â›½ Äá»• Ä‘áº§y bÃ¬nh xÄƒng" : "â›½ GPS Tráº¡m xÄƒng gáº§n nháº¥t");
+                    if (trGasRowTv != null) trGasRowTv.setText(nearGas != 0 ? "⛽ Đổ đầy bình xăng" : "⛽ GPS Trạm xăng gần nhất");
                 }
                 if (camLock != cachedCamLock) {
                     cachedCamLock = camLock;
                     if (trCamStateTv != null) {
-                        trCamStateTv.setText(camLock != 0 ? "Báº¬T" : "Táº®T");
+                        trCamStateTv.setText(camLock != 0 ? "BẬT" : "TẮT");
                         trCamStateTv.setTextColor(camLock != 0 ? 0xFF4ADE80 : 0xFF94A3B8);
                     }
                 }
                 if (blk != cachedBlackout) {
                     cachedBlackout = blk;
                     if (trBlkStateTv != null) {
-                        trBlkStateTv.setText(blk != 0 ? "Báº¬T" : "Táº®T");
+                        trBlkStateTv.setText(blk != 0 ? "BẬT" : "TẮT");
                         trBlkStateTv.setTextColor(blk != 0 ? 0xFFFBBF24 : 0xFF94A3B8);
                     }
                 }
@@ -1343,7 +1349,7 @@ public final class PoliceOverlay {
             badgeCodeTv.setTextColor(on ? 0xFF4ADE80 : 0xFFFFFFFF);
         }
         if (miniStatusTv != null && miniPadOpen) {
-            miniStatusTv.setText(on ? "10-8 Â· D-PAD" : "10-7 Â· D-PAD");
+            miniStatusTv.setText(on ? "10-8 · D-PAD" : "10-7 · D-PAD");
         }
 
         maybeShowAlertBanner(hint);
